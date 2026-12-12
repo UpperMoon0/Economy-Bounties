@@ -10,7 +10,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ("fabric-1.20.1", "forge-1.20.1", "fabric-1.21.1", "neoforge-1.21.1", "neoforge-26.1.2")
 MAVEN = "https://nstut.cloud/maven/com/nstut/"
-ECONOMY = "https://github.com/UpperMoon0/Economy/releases/download/v0.0.23/"
+ECONOMY_SHA = "45d6db7b5cb65199e0fb2bb85ef39497cb57e38f"
 
 
 def fetch(url, limit=32 * 1024**2):
@@ -23,19 +23,20 @@ def fetch(url, limit=32 * 1024**2):
 
 def inventory(ui, economy):
     if (ui["version"] != "0.0.20" or ui["source_sha"] != "17bb72160f4bee3a8647c25abef8aa8e3c7749b0"
-            or economy["version"] != "0.0.23" or not re.fullmatch("[0-9a-f]{40}", economy["source_sha"])):
+            or economy["version"] != "0.0.23" or economy["source_sha"] != ECONOMY_SHA):
         raise ValueError("Unrecognized dependency release")
-    receipt = json.loads(fetch(ECONOMY + "receipts.json", 131072))
-    identity = receipt["identity"]
-    assets = {a["file"]: a["sha256"] for a in receipt["assets"]}
-    if (identity["repository"] != "UpperMoon0/Economy" or identity["channel"] != "release"
-            or identity["version"] != economy["version"] or identity["sha"] != economy["source_sha"]
-            or len(receipt["assets"]) != len(TARGETS) or assets != economy["files"]):
-        raise ValueError("Published Economy receipt differs from economy.lock.json")
+    expected = {f"economy-{target}-0.0.23.{ext}" for target in TARGETS for ext in ("jar", "pom")}
+    if set(economy["files"]) != expected:
+        raise ValueError("Incomplete Economy lock")
     for target in TARGETS:
         artifact = "economy-" + target
-        name = artifact + "-0.0.23.jar"
-        yield artifact + "/0.0.23/" + name, ECONOMY + name, assets[name]
+        for ext in ("jar", "pom"):
+            name = f"{artifact}-0.0.23.{ext}"
+            key = f"{artifact}/0.0.23/{name}"
+            digest = economy["files"][name]
+            if not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("Invalid Economy digest")
+            yield key, MAVEN + key, digest
     modules = {"openui-mc-" + t for t in (*TARGETS, "common-1.20.1", "common-1.21.1")}
     for module in modules:
         for suffix in (".jar", ".pom", ".module"):

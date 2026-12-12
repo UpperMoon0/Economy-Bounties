@@ -15,23 +15,18 @@ class StagingTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.ui = json.loads((deps.ROOT / "openui.lock.json").read_text())
-        self.files = {f"economy-{target}-0.0.23.jar": sha256(target.encode()).hexdigest()
-                      for target in deps.TARGETS}
-        self.identity = dict(repository="UpperMoon0/Economy", sha="a"*40,
-                             version="0.0.23", channel="release")
-        self.receipt = dict(identity=self.identity, assets=[
-            dict(file=name, sha256=digest) for name, digest in self.files.items()])
-        lock = dict(version="0.0.23", source_sha=self.identity["sha"], files=self.files)
-        (self.root / "economy.lock.json").write_text(json.dumps(lock))
-        self.responses = {deps.ECONOMY + f"economy-{t}-0.0.23.jar": t.encode() for t in deps.TARGETS}
+        self.files = {f"economy-{target}-0.0.23.{ext}": sha256(target.encode()).hexdigest()
+                      for target in deps.TARGETS for ext in ("jar", "pom")}
+        self.lock = dict(version="0.0.23", source_sha=deps.ECONOMY_SHA, files=self.files)
+        (self.root / "economy.lock.json").write_text(json.dumps(self.lock))
+        self.responses = {deps.MAVEN + f"economy-{t}/0.0.23/economy-{t}-0.0.23.{ext}": t.encode()
+                          for t in deps.TARGETS for ext in ("jar", "pom")}
         for key in self.ui["files"]:
             self.responses[deps.MAVEN + key] = key.encode()
             self.ui["files"][key] = sha256(key.encode()).hexdigest()
         (self.root / "openui.lock.json").write_text(json.dumps(self.ui))
 
     def fetch(self, url, *args):
-        if url == deps.ECONOMY + "receipts.json":
-            return json.dumps(self.receipt).encode()
         return self.responses[url]
 
     def test_restore_and_recheck(self):
@@ -41,18 +36,19 @@ class StagingTest(unittest.TestCase):
                 key.endswith(".jar") for key in self.ui["files"]))
             fetch.reset_mock()
             self.assertEqual(deps.stage(self.root), dest)
-            fetch.assert_called_once_with(deps.ECONOMY + "receipts.json", 131072)
+            fetch.assert_not_called()
             next(dest.rglob("*.jar")).write_bytes(b"modified")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 deps.stage(self.root)
 
     def test_stale_source_or_corrupt_download(self):
         with patch.object(deps, "fetch", side_effect=self.fetch):
-            self.identity["sha"] = "b"*40
-            with self.assertRaisesRegex(ValueError, "receipt"):
+            lock = self.root / "economy.lock.json"
+            lock.write_text(json.dumps(dict(self.lock, source_sha="b"*40)))
+            with self.assertRaisesRegex(ValueError, "Unrecognized"):
                 deps.stage(self.root)
-            self.identity["sha"] = "a"*40
-            self.responses[deps.ECONOMY + next(iter(self.files))] = b"wrong"
+            lock.write_text(json.dumps(self.lock))
+            self.responses[next(iter(self.responses))] = b"wrong"
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 deps.stage(self.root)
             self.assertFalse(list(self.root.rglob("*.jar")))
