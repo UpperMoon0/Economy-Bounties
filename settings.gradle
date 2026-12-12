@@ -1,21 +1,32 @@
 pluginManagement {
     repositories {
-        // Generic plugin dependencies (including Kotlin) belong on Central.
-        // A timeout on a loader mirror prevents Gradle from trying later repositories.
+        // Keep ordinary plugin dependencies off loader Maven proxies.
         mavenCentral()
-        gradlePluginPortal()
-        maven { url 'https://maven.fabricmc.net/' }
-        maven { url 'https://maven.architectury.dev/' }
         maven {
-            url 'https://maven.minecraftforge.net/'
+            url "https://maven.fabricmc.net/"
+            content { includeGroupAndSubgroups 'net.fabricmc' }
+        }
+        maven {
+            url "https://maven.architectury.dev/"
             content {
-                includeGroupByRegex 'net[.]minecraftforge([.].*)?'
-                includeGroup 'cpw.mods'
-                includeGroup 'de.oceanlabs.mcp'
-                includeGroup 'org.spongepowered'
+                includeGroup 'architectury-plugin'
+                includeGroupAndSubgroups 'dev.architectury'
             }
         }
-        maven { url 'https://maven.neoforged.net/releases' }
+        maven {
+            url "https://libraries.minecraft.net/"
+            content { includeGroup 'com.mojang' }
+        }
+        // Architectury Loom uses the Forge tooling published here.
+        maven {
+            url "https://maven.neoforged.net/releases/"
+            content {
+                includeGroupAndSubgroups 'net.neoforged'
+                includeGroupAndSubgroups 'net.minecraftforge'
+                includeGroup 'de.oceanlabs.mcp'
+            }
+        }
+        gradlePluginPortal()
     }
 }
 
