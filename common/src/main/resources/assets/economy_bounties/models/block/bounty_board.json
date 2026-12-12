@@ -3,7 +3,7 @@
   "textures": {
     "down": "economy:block/casing",
     "up": "economy:block/casing",
-    "north": "economy:block/market",
+    "north": "economy_bounties:block/bounty_board_front",
     "south": "economy:block/casing",
     "west": "economy:block/casing",
     "east": "economy:block/casing",
