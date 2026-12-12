@@ -33,24 +33,27 @@ public final class BountyBoardServer {
     private BountyBoardServer() { }
 
     public static void open(ServerPlayer player) {
-        BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, ""), 0, UUID.randomUUID(), true, "", false));
+        BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, ""), 0, UUID.randomUUID(), true, "", false, com.nstut.economybounties.board.BoardQuery.ORDERS));
     }
 
     public static void handle(ServerPlayer player, BoardRequest request) {
         if (player == null || request == null) return;
-        if (!EconomyBountiesRuntime.ready()) {
-            BountyNetwork.sendSnapshot(player, BoardCodec.page(new BoardSnapshot(List.of(), List.of(), List.of(),
-                    "Economy Bounties is still starting"), 0, request.session(), false, request.bountyId(), false));
-            return;
-        }
-        // Legacy clients can still encode ROLL. Do not trust the absence
-        // of its UI button: deny the request at the authoritative entry point.
-        if (!BoardActionPolicy.allowFromPlayer(request.action())) {
-            BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, BoardActionPolicy.manualRollNotice()),
-                    request.page(), request.session(), false, "", false));
-            return;
-        }
-        boolean accepted = false;
+        Result result = perform(player, request);
+        String submission = request.action() == BoardRequest.Action.CREATE_POSTED ? request.bountyId() : "";
+        var board = EconomyBountiesRuntime.ready() ? snapshot(player, result.notice())
+                : new BoardSnapshot(List.of(), List.of(), List.of(), result.notice());
+        BountyNetwork.sendSnapshot(player, BoardCodec.page(board, request.page(),
+                request.session(), false, submission, result.accepted(), request.query(), result.rejected()));
+    }
+
+    public record Result(String notice, boolean accepted, boolean rejected) { }
+
+    /** Shared validation and mutation path. Commands never send a board packet. */
+    public static Result perform(ServerPlayer player, BoardRequest request) {
+        if (!EconomyBountiesRuntime.ready()) return new Result("Economy Bounties is still starting", false, false);
+        if (!BoardActionPolicy.allowFromPlayer(request.action()))
+            return new Result(BoardActionPolicy.manualRollNotice(), false, false);
+        boolean accepted = false, rejected = false;
         String notice;
         try {
             notice = switch (request.action()) {
@@ -68,6 +71,8 @@ public final class BountyBoardServer {
                 case CREATE_POSTED -> {
                     var result = createPosted(player, uuid(request.bountyId()), request.create());
                     accepted = result.status() == PostedBountyService.CreateResult.Status.CREATED;
+                    rejected = result.status() == PostedBountyService.CreateResult.Status.REJECTED;
+                    if (rejected && result.message().isBlank()) yield "Payment rejected";
                     yield result.message().isBlank() ? (accepted ? "Posted bounty funded" : "Awaiting funding confirmation")
                             : result.message();
                 }
@@ -79,9 +84,7 @@ public final class BountyBoardServer {
         } catch (RuntimeException error) {
             notice = "Bounty action failed safely (" + error.getClass().getSimpleName() + ')';
         }
-        String submission = request.action() == BoardRequest.Action.CREATE_POSTED ? request.bountyId() : "";
-        BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, notice), request.page(),
-                request.session(), false, submission, accepted));
+        return new Result(notice, accepted, rejected);
     }
 
     public static BoardSnapshot snapshot(ServerPlayer player, String notice) {
@@ -123,7 +126,7 @@ public final class BountyBoardServer {
                 card.offerId(), card.title(), card.item(), card.quantity(), card.reward(),
                 card.rarity(), card.timer(), card.status(), card.deadlineSeconds(), card.expiresAt(), card.restocksAt(),
                 card.canAccept(), card.canDiscard(),
-                card.canAccept() ? counts.getOrDefault(card.item(), 0L) : 0L);
+                card.canAccept() ? counts.getOrDefault(card.item(), 0L) : 0L, card.special());
     }
 
     private static long inventoryCount(ServerPlayer player, String itemId) {
@@ -176,7 +179,7 @@ public final class BountyBoardServer {
                 player.getUUID(), contract, Instant.now());
         return claimed.status() == BountyService.ClaimResult.Status.PAID
                 || claimed.status() == BountyService.ClaimResult.Status.ALREADY_CLAIMED
-                ? "Delivery complete. $" + card.reward() + " credited to your Economy account."
+                ? "Delivery complete. \uE000" + card.reward() + " credited to your Economy account."
                 : "Delivery recorded. Reward is pending; claim it from My Jobs. " + claimed.message();
     }
 
@@ -365,6 +368,8 @@ public final class BountyBoardServer {
     }
 
     private static String shortId(UUID id) {
+        var online = EconomyBountiesRuntime.server().getPlayerList().getPlayer(id);
+        if (online != null) return online.getName().getString();
         String value = id.toString();
         return value.substring(0, 8);
     }

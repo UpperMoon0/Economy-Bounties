@@ -1,16 +1,17 @@
 # Automatic Orders — implementation and datapack guide
 
-Automatic Orders replace player-initiated system bounty rolling. Accepted automatic orders appear in **My Jobs**, while player-funded **Player Jobs** contracts remain separate. A server maintains the rotating board slots; the player only selects an offered order. Accepting creates a normal generated bounty with the existing item-consumption, progress, Economy payout and idempotent claim flow.
+Automatic orders come from rotating server offers. The server chooses a requested item and reward for each slot. Players can accept the offer or complete it immediately if they have all the requested items.
 
-## Player experience
+## Using the board
 
-- **Orders** is the initial tab when opening the Bounty Board block or `/bounties`.
-- **All / Personal / Global** scopes are independent of **Normal / Special** type tags. A special may be personal or global. Search, status, sort, Ready-only, and Grid/List controls refine the browser without requesting new server-generated offers.
-- **Personal** offers are per-player and can be discarded for a cooldown. **Global** offers are server-wide and can be claimed by exactly one player; stale attempts fail. **Daily Special** and **Harvest Festival** demonstrate recurring daily and bounded event pools.
-- Each available order previews the number of matching items currently in the player's server inventory. When the entire delivery is in the bag, **Deliver now** completes acceptance, scoped inventory consumption, and payout in one click. If short on items, **Accept** tracks the job under **My Jobs**. A payout failure after delivery remains retryable in **My Jobs**.
-- Accept/Deliver sends the board ID, slot index, and current offer UUID. The server checks all three against persisted state. No client-supplied inventory counts, reward amounts or completed objectives are trusted.
-- A slot is **not** restocked when the player accepts. It restocks after the accepted contract is *claimed, cancelled or expired* and the configured cooldown passes.
-- The UI requests a refreshed server snapshot every 20 seconds while open. All deadlines and restock decisions are validated from the server clock.
+1. Right-click a placed Bounty Board to open **Orders**. For a text interface, use the [chat commands](commands.md).
+2. Search by item or order title. Filter by scope, type or status, or sort by readiness, reward, time or item. Search and filters cover every page. Changing a filter leaves the offers in place.
+3. Select an order to compare inventory and required quantity, check the coin reward and read the timer. On compact screens, choose **Back** to return to the results.
+4. Choose **Accept** to track an order in **My Jobs**, alongside player jobs you’ve taken. Choose **Fulfill** when you have enough items to accept, deliver and claim in one action. If payment fails after delivery, retry the claim in **My Jobs**.
+
+**Personal** orders are yours alone. If the board allows discards, choose **Discard** twice within five seconds to replace an unwanted offer after the cooldown. **Global** orders are shared and only the first eligible player can accept one. A taken slot restocks after the job is claimed, cancelled or expires and the cooldown has elapsed.
+
+While browsing, the screen refreshes when a visible timer ends and normally every 400 ticks (about 20 seconds). The board pauses automatic refresh while you confirm an action or edit a post. For each acceptance or delivery of an offer, the server checks the board ID, slot index and offer UUID against the current slot. It uses its own clock and inventory counts, so an outdated entry can no longer be accepted.
 
 ## Datapack configuration
 
@@ -20,6 +21,7 @@ Place one JSON file under `data/<namespace>/order_boards/<name>.json`. Four bund
 {
   "id": "my_pack:weekly_supplies",
   "scope": "personal",
+  "special": true,
   "slots": 6,
   "restock_seconds": 300,
   "rotation_seconds": 86400,
@@ -41,17 +43,36 @@ Place one JSON file under `data/<namespace>/order_boards/<name>.json`. Four bund
 }
 ```
 
-**Scope:** `personal` generates an independent board for each player. `shared` generates one global first-come board. Shared boards cannot be discarded by an individual player.
+### Scope and type
 
-**Timers:** `none` means no meaningful delivery deadline after acceptance (a bounded 10-year engine expiry is used); the *offer* still rotates according to `rotation_seconds`. `offer` starts the expiration clock when the offer first appears. `accept` starts the delivery deadline when it is accepted, while the unaccepted offer still rotates normally. In every case expired/rotated offers cannot be accepted.
+Set `scope` to `personal` for a separate board per player or `shared` for one global board. Only personal boards honor `allow_discard`.
 
-**Schedules:** Optional `active_from_epoch` (inclusive) and `active_until_epoch` (exclusive) bound a whole event board in UTC epoch seconds. Each reward tier may supply `start_hour_utc` and `end_hour_utc` for a daily availability window. Both values 0 make a tier eligible all day. The generator excludes ineligible tiers instead of delaying claims; already accepted work remains in the My Jobs tab when an event ends.
+The optional top-level boolean `special` controls the **Normal / Special** filter for all offers from that board. Set it to `true` for **Special**. Omit it or set it to `false` for **Normal**. Board names, reward rarity and timers do not determine the type. To migrate an existing event board, add `"special": true` beside `"scope"`.
 
-**Input and reward independence:** The server first chooses one weighted eligible input, then one weighted eligible reward tier. Quantities are sampled inside the configured range. Define broad pools rather than duplicating hundreds of cross-product templates.
+| Example board | Scope in game | Type |
+| --- | --- | --- |
+| `farm_orders` | Personal | Normal |
+| `town_dispatch` | Global | Normal |
+| `daily_special` | Personal | Special |
+| `harvest_festival` | Global | Special |
 
-**Pricing:** `raw = quantity × unit_quote × multiplier + bonus`, rounded to cents and clamped to the board minimum/maximum. `unit_quote` uses the Economy Market's read-only quote when available, otherwise `reference_price`. Quotes are bounded to 0.5–2 × reference, with absurd/unavailable values falling back to reference. Configure the reference prices conservatively: individual players can manipulate market asks/bids.
+### Timers and schedules
 
-**Validation bounds:** 1–12 slots, up to 128 inputs/64 reward tiers, 1–4096 items per order, positive weights and prices, 5-second minimum restock, 1-minute minimum rotation, bounded payout maximum (at most 1,000,000 currency), and 24 active/completed/unclaimed contracts per player before accepting more. Do not scale these limits casually.
+| `timer` | Before acceptance | After acceptance |
+| --- | --- | --- |
+| `none` | Rotates after `rotation_seconds` | No short delivery deadline. The engine sets a ten-year expiry. |
+| `offer` | The countdown starts at generation. Rotation can remove an unaccepted offer sooner. | The original deadline stays in effect. |
+| `accept` | Rotates after `rotation_seconds` | The delivery countdown starts on acceptance. |
+
+Use `active_from_epoch` (inclusive) and `active_until_epoch` (exclusive) to schedule a board in UTC epoch seconds. Use `start_hour_utc` and `end_hour_utc` on a reward tier to set its daily UTC window. Equal start and end hours make a tier eligible all day. Windows can cross midnight. Accepted jobs remain in **My Jobs** when an event ends.
+
+### Quantity and payout
+
+The server first chooses a weighted eligible input, then a weighted eligible reward tier. It samples the quantity inside the input’s configured range. Define each pool once so any eligible item can pair with any eligible tier.
+
+The payout is `quantity × unit_quote × multiplier + bonus`, clamped to the board minimum and maximum, then rounded to cents. The server bounds Economy Market quotes to 0.5–2 times the configured `reference_price` and falls back to that price when a quote is missing, nonpositive or above ten times the reference price. Choose reference prices carefully because players influence market listings.
+
+Boards support 1–12 slots, up to 128 inputs, up to 64 reward tiers and 1–4,096 items per order. Weights and reference prices must be positive. Restocking takes at least five seconds and rotation takes at least one minute. The maximum payout is 1,000,000. At 24 offered, active or completed but unclaimed generated jobs, a player must settle a job before accepting another order.
 
 ## Persistence and safety
 

@@ -45,7 +45,7 @@ public final class OrderBoardJsonCodec {
                 !j.has("allow_discard") || j.get("allow_discard").getAsBoolean(),
                 number(j,"active_from_epoch",0), number(j,"active_until_epoch",253402300799L),
                 decimal(j,"minimum_reward","1"), decimal(j,"maximum_reward","10000"),
-                inputs, prizes);
+                inputs, prizes, j.has("special") && j.get("special").getAsBoolean());
     }
 
     private static JsonElement required(JsonObject j, String key) {

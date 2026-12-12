@@ -34,19 +34,40 @@ public final class BoardCodec {
     /** Page each collection independently. Leave room for the envelope and notices. */
     public static BoardSnapshot page(BoardSnapshot all, int requested, java.util.UUID session,
                                      boolean opening, String submission, boolean accepted) {
+        return page(all, requested, session, opening, submission, accepted, null);
+    }
+
+    public static BoardSnapshot page(BoardSnapshot all, int requested, java.util.UUID session,
+                                     boolean opening, String submission, boolean accepted, BoardQuery query) {
+        return page(all, requested, session, opening, submission, accepted, query, false);
+    }
+
+    public static BoardSnapshot page(BoardSnapshot all, int requested, java.util.UUID session,
+                                     boolean opening, String submission, boolean accepted, BoardQuery query,
+                                     boolean rejected) {
+        // Small boards are instant to search locally. On larger boards, page only the
+        // active tab after merging personal work, filtering and sorting the entire dataset.
         var generated = partition(all.generated());
         var posted = partition(all.posted());
         var orders = partition(all.orders());
+        if (generated.size() + posted.size() + orders.size() == 3) query = null;
+        if (query != null) {
+            generated = partition(query.tab().equals("Generated") ? query.jobs(java.util.stream.Stream.concat(
+                    all.generated().stream(), all.posted().stream().filter(BoardCodec::myPostedJob)).toList()) : java.util.List.of());
+            posted = partition(query.tab().equals("Posted") ? query.jobs(all.posted()) : java.util.List.of());
+            orders = partition(query.tab().equals("Orders") ? query.orders(all.orders()) : java.util.List.of());
+        }
         int pages = Math.max(generated.size(), Math.max(posted.size(), orders.size()));
         int page = Math.max(0, Math.min(requested, pages - 1));
         String notice = all.notice();
         if (notice.length() > 256) notice = notice.substring(0, 256);
         int jobs = (int) all.generated().stream().filter(b -> b.status().equals("ACTIVE") || b.canClaim()).count()
                 + (int) all.posted().stream().filter(BoardCodec::myPostedJob).count();
-        return new BoardSnapshot(java.util.List.of(), generated.get(Math.min(page, generated.size()-1)),
-                posted.get(Math.min(page, posted.size()-1)), notice, orders.get(Math.min(page, orders.size()-1)),
+        return new BoardSnapshot(java.util.List.of(), page < generated.size() ? generated.get(page) : java.util.List.of(),
+                page < posted.size() ? posted.get(page) : java.util.List.of(), notice, page < orders.size() ? orders.get(page) : java.util.List.of(),
                 session, opening, page, pages, submission, accepted, jobs, all.posted().size(),
-                (int) all.orders().stream().filter(BoardSnapshot.OrderEntry::canAccept).count());
+                (int) all.orders().stream().filter(BoardSnapshot.OrderEntry::canAccept).count(), query,
+                java.time.Instant.now().getEpochSecond(), rejected);
     }
 
     public static boolean myPostedJob(BoardSnapshot.BountyEntry b) {

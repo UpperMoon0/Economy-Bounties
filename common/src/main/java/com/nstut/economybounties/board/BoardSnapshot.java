@@ -11,11 +11,11 @@ public record BoardSnapshot(
         String notice,
         List<OrderEntry> orders,
         java.util.UUID session, boolean opening, int page, int pages,
-        String submission, boolean accepted, int jobs, int posts, int available
+        String submission, boolean accepted, int jobs, int posts, int available, BoardQuery query, long serverTime, boolean rejected
 ) {
     public BoardSnapshot(List<PoolEntry> pools, List<BountyEntry> generated,
                          List<BountyEntry> posted, String notice, List<OrderEntry> orders) {
-        this(pools, generated, posted, notice, orders, null, false, 0, 1, "", false, 0, 0, 0);
+        this(pools, generated, posted, notice, orders, null, false, 0, 1, "", false, 0, 0, 0, null, 0, false);
     }
 
     public BoardSnapshot {
@@ -37,8 +37,16 @@ public record BoardSnapshot(
             String board, String scope, int slot, String offerId, String title,
             String item, long quantity, String reward, String rarity,
             String timer, String status, long deadlineSeconds, long expiresAt, long restocksAt,
-            boolean canAccept, boolean canDiscard, long inInventory
-    ) { }
+            boolean canAccept, boolean canDiscard, long inInventory, boolean special
+    ) {
+        public OrderEntry(String board, String scope, int slot, String offerId, String title,
+                          String item, long quantity, String reward, String rarity,
+                          String timer, String status, long deadlineSeconds, long expiresAt, long restocksAt,
+                          boolean canAccept, boolean canDiscard, long inInventory) {
+            this(board, scope, slot, offerId, title, item, quantity, reward, rarity, timer, status,
+                    deadlineSeconds, expiresAt, restocksAt, canAccept, canDiscard, inInventory, false);
+        }
+    }
 
     public record PoolEntry(String id) {
         public PoolEntry { id = requireText(id, "id"); }

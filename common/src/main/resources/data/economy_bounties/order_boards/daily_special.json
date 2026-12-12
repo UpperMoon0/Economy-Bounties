@@ -1,4 +1,5 @@
 {
+  "special": true,
   "id": "economy_bounties:daily_special",
   "scope": "personal",
   "slots": 2,

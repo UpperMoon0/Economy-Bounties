@@ -1,42 +1,43 @@
 # Economy Bounties
 
-A data-driven bounty and commission addon for Minecraft, built on [Economy](https://github.com/UpperMoon0/Economy) with an [OpenUI MC](https://github.com/UpperMoon0/OpenUI-MC) client interface.
+Complete server orders and post player-funded jobs in Minecraft. [Economy](https://github.com/UpperMoon0/Economy) handles accounts and payments. Economy Bounties tracks objectives, eligibility, deadlines and rewards.
 
-Economy Bounties owns bounty gameplay: groups, tiers, deterministic generation, progression eligibility, objectives, player-posted contracts, escrow lifecycle, completion tracking, persistence and rewards. Economy remains responsible for accounts, currency and transactions.
+## Open the Bounty Board
 
-## Automatic Orders (Hay Day-style)
+The [OpenUI MC](https://github.com/UpperMoon0/OpenUI-MC) screen opens only when you right-click a placed **Bounty Board**. To manage jobs in chat, use [`/bounties`](docs/commands.md).
 
-The **Orders** tab on the same OpenUI Bounty Board fills automatically from independent, weighted *item inputs* and *reward tiers*. There is no Roll button. Filter by **All / Personal / Global** scope, with **Normal / Special** as a separate type filter. Global offers are shared first-come orders; Special can be either Personal or Global. Search items, filter availability, sort, and toggle grid/list. Accept an offer to create a normal generated bounty, then finish and claim it under **My Jobs**. If you already have the entire required stack in your inventory, use **Deliver now** for a single server-authoritative action that accepts, consumes the exact items, and claims the Economy payout; the slot restocks only after settlement. Personal orders may be discarded for a cooldown. No player funds these server-generated orders.
+Find the block in the **Economy Bounties** creative tab or craft it with this pattern.
 
-**Using the screen:** The board uses a narrow, independently scrollable **Economy-style left sidebar** for Orders, My Jobs, Posted and Create, replacing the large horizontal tab bar. Orders defaults to a scrollable, two-column **item-icon grid**; search, scope/type/status filters, sorting, Ready-only and a **Grid/List** toggle are available at the top. Select an offer to see inventory progress, Economy reward and timing on the right. **Details scroll independently while Accept, Deliver now and Discard stay pinned.** My Jobs and Posted use the same search/filter/sort/grid/list browser, with independently scrolling objective details and pinned delivery/claim/cancel actions. Posted supports **Mine** filtering from a server-trusted creator flag. Post Job uses a single-scrolling, content-sized objective builder with native Minecraft item icons, quick target selectors, Use Held Item and optional custom ID, compact reward/lifetime cards, collapsible audience restrictions and a card-style live preview with fixed Check / Post actions. Post validates required fields before sending the server-authoritative funding request.
+| Left | Center | Right |
+| --- | --- | --- |
+| Iron ingot | Iron ingot | Iron ingot |
+| Emerald | Book | Emerald |
+| Smooth stone | Smooth stone | Smooth stone |
 
-Included datapack examples: `farm_orders`, `town_dispatch`, `daily_special`, and `harvest_festival`. Inputs define items, quantity ranges, relative weights, progression levels and reference prices; reward tiers independently define rarity weights, multipliers, bonuses, and one of `none`, `offer` or `accept` deadline policies. Optional UTC availability windows and event epoch ranges support daily and seasonal content.
+## Find and finish a job
 
-Rewards use Economy's read-only Market price quotation API when a price is available; otherwise they use the datapack's reference price. Market quotes are bounded to 0.5–2 times the configured reference to resist spoofed listings, and every board has an absolute payout ceiling. Only the server chooses automatic order rewards and quantities and applies inventory progress.
+- **Orders** lists server-generated offers. Select one to see the item, how many you have, the coin reward and the deadline. Choose **Accept** to work on it later. If you have the full quantity, **Fulfill** accepts the order, consumes the required items and claims the reward in one step.
+- **My Jobs** combines accepted orders and player contracts you’ve taken. Check each objective, deliver supplies and claim completed rewards here.
+- **Player Jobs** lists player-funded contracts. Filter by **Created** to find your own posts. Review the objectives, deadline and reward before accepting a job.
+- **Post Job** lets you choose an icon, add objectives, set the reward and lifetime, and restrict eligibility. Use **Held** to copy an item from your main hand. Choose **Check** to validate your draft and **Post** to review the payment. **Confirm** reserves the reward from your Economy account.
 
-See **[Automatic Orders: configuration, UX and recovery](docs/automatic-orders.md)** for the schema, authoring guide, timer semantics, persistence and failure modes.
+On compact screens, open an entry for details and choose **Back** to return to the browser. To discard an offer or cancel a job, select **Discard** or **Cancel** again within five seconds.
 
-## Playable flow
+Item deliveries use plain, unmodified stacks in your main inventory or hotbar. For fluids, enter the number of whole buckets in **Post Job**. Each full bucket supplies 1,000 mB and returns an empty bucket. Deliveries count toward the selected objective only. The server also tracks kills, mining, crafting and visits to specified destinations.
 
-Run `/bounties` to open the server-backed OpenUI bounty board.
+On the board, use 1–4 to switch tabs, Up and Down to select entries, and Page Up or Page Down to change pages. Escape returns from compact details. Text fields and open menus keep their keyboard input.
 
-The board supports:
+If a payment is unconfirmed, choose **Retry** to check the original submission using the same payment ID. Your later edits stay separate. Before starting over, check your posted jobs and balance. Posting a duplicate draft reserves a new reward.
 
-- **My Jobs** — track automatically issued orders, deliver objectives, and claim Economy rewards. Players cannot manually generate system bounty offers.
-- **Player-posted bounties** — create and fund contracts, choose one or more objectives, set a lifetime and audience policy, accept eligible contracts, complete them and collect escrowed rewards.
-- **Delivery objectives** — `deliver_item` consumes plain, unmodified stacks from the main inventory and hotbar; `deliver_fluid` requires whole buckets of 1,000 mB and returns empty buckets.
-- **Gameplay objectives** — built-in adapters record entity kills, block mining, item crafting and location/dimension visits from server-side gameplay events.
-- **Crash-safe money operations** — posted funding, payout and refund states persist before Economy transfers and recover safely after restart.
+## Automatic orders
 
-The client never supplies player identity, progress counters or payout results. Board packets are intent-only; the server re-reads the selected bounty and validates its current status, claimant/creator, audience, objective, inventory and Economy operation before mutating state.
+Search and sort offers or filter by readiness. **Personal** offers belong to you. **Global** offers go to the first eligible player who accepts. The **Normal / Special** filter works independently of scope. A datapack can mark either kind of board with `"special": true`.
 
-Consumable delivery is scoped to an exact **bounty UUID + objective index**. Delivering one stack therefore cannot advance another active bounty—or another identical objective on the same bounty—with the same target.
+Orders rotate automatically. An accepted slot stays occupied until the job is claimed, cancelled or expires. A personal board can also allow discards. The configured cooldown then determines when the next order appears.
 
-## Playable Bounty Board
+The server combines weighted item and reward pools, then calculates the payout from an Economy Market quote or the configured reference price. It checks inventory, eligibility and payment state before applying an action. The bundled `economy_bounties:example_board` is an engine example. Playable offers come from the order-board pools.
 
-Place `economy_bounties:bounty_board` and right-click it to open the existing **OpenUI** bounty screen. The board is listed in its own **Economy Bounties** creative tab; `/bounties` remains available as a shortcut. The front shows a sealed bounty poster. The other five faces use Economy's casing texture.
-
-The bundled `economy_bounties:example_board` contains six legacy engine/datapack test definitions. **They are not player-rollable.** Playable automatic offers are generated by the dedicated order-board pools and appear under Orders; accepted offers are tracked under My Jobs.
+See the [automatic order guide](docs/automatic-orders.md) for datapack examples, reward bounds, timers and recovery.
 
 ## Supported targets
 

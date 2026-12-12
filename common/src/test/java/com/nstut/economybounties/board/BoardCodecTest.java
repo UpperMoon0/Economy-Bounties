@@ -144,4 +144,49 @@ class BoardCodecTest {
         }
         assertEquals(entries, seen);
     }
+
+    @Test
+    void activeTabSearchAndSortRunBeforePagingAcrossBothSources() {
+        var entries = java.util.stream.IntStream.range(0, 150).mapToObj(i -> new BoardSnapshot.BountyEntry(
+                "p" + i, "posted", i == 149 ? "Needle" : "Delivery", "Creator", "x".repeat(400),
+                Integer.toString(i), "ACTIVE", 9000L, List.of(), false, false, false,
+                "minecraft:apple", i == 149)).toList();
+        var job = new BoardSnapshot.BountyEntry("g", "generated", "System", "", "",
+                "147.99", "ACTIVE", 9000L, List.of(), false, false, false);
+        var board = new BoardSnapshot(List.of(), List.of(job), entries, "", List.of());
+        var search = new BoardQuery("Posted", "needle", "All", "All", "Mine", "Expiry");
+        var session = java.util.UUID.randomUUID();
+        var packet = BoardRequest.refresh().forSession(session, 0).withQuery(search);
+        assertEquals(packet, BoardCodec.decodeRequest(BoardCodec.encodeRequest(packet)));
+        var result = BoardCodec.page(board, 6, session, false, "", false, search);
+        assertEquals(1, result.pages());
+        assertEquals(List.of(entries.get(149)), result.posted());
+        assertTrue(result.generated().isEmpty());
+        assertTrue(result.serverTime() > 0);
+        var jobs = new BoardQuery("Generated", "", "All", "All", "Active", "Reward");
+        var seen = new java.util.ArrayList<BoardSnapshot.BountyEntry>();
+        for (int i = 0; ; i++) {
+            var page = BoardCodec.page(board, i, session, false, "", false, jobs);
+            assertEquals(page, BoardCodec.decodeSnapshot(BoardCodec.encodeSnapshot(page)));
+            assertTrue(page.posted().isEmpty());
+            seen.addAll(page.generated());
+            if (i == page.pages() - 1) break;
+        }
+        assertEquals(150, seen.size());
+        assertEquals(entries.get(148), seen.get(0));
+        assertEquals(job, seen.get(1));
+        assertEquals(150, seen.stream().distinct().count());
+        assertThrows(IllegalArgumentException.class,
+                () -> new BoardQuery("Posted", "x".repeat(129), "", "", "", ""));
+    }
+
+    @Test
+    void explicitSpecialFlagIsIndependentOfBoardName() {
+        var normal = new BoardSnapshot.OrderEntry("daily", "PERSONAL", 0, "old", "Iron",
+                "minecraft:iron_ingot", 1, "1", "COMMON", "NONE", "AVAILABLE", 0, 10, 0, true, true, 2);
+        var special = new BoardSnapshot.OrderEntry("custom", "SHARED", 1, "new", "Iron",
+                "minecraft:iron_ingot", 1, "1", "COMMON", "NONE", "AVAILABLE", 0, 10, 0, true, false, 1, true);
+        var query = new BoardQuery("Orders", "iron ingot", "Global", "Special", "Ready", "Reward");
+        assertEquals(List.of(special), query.orders(List.of(normal, special)));
+    }
 }

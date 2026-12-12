@@ -56,7 +56,7 @@ public final class OrderBoardService {
             String board, String scope, int slot, String offerId, String title,
             String item, long quantity, String reward, String rarity, String timer,
             String status, long deadlineSeconds, long expiresAt, long restocksAt,
-            boolean canAccept, boolean canDiscard
+            boolean canAccept, boolean canDiscard, boolean special
     ) { }
 
     public OrderBoardService(Path dataRoot, long worldSeed, DefaultBountyService generated) {
@@ -99,7 +99,7 @@ public final class OrderBoardService {
                         slot.title, slot.item, slot.quantity, slot.reward.toPlainString(),
                         slot.rarity, slot.timer.name(), status,
                         slot.duration, Math.min(board.activeUntil(), Math.min(slot.rotationAt, slot.expires)), slot.restockAt, available,
-                        available && board.allowDiscard() && board.scope() == OrderBoardDefinition.Scope.PERSONAL));
+                        available && board.allowDiscard() && board.scope() == OrderBoardDefinition.Scope.PERSONAL, board.special()));
             }
         }
         return List.copyOf(result);

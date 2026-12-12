@@ -7,12 +7,17 @@ package com.nstut.economybounties.board;
 public final class BoardBrowserLayout {
     private BoardBrowserLayout() { }
 
+    public static boolean compact(int mainWidth, int contentHeight) {
+        return mainWidth < 420 || contentHeight < 200;
+    }
+
     public static int editorWidth(int availableWidth) {
         return availableWidth < 335 ? availableWidth : availableWidth * 55 / 100;
     }
 
     public static int browserWidth(int availableWidth, boolean grid) {
-        return Math.max(80, availableWidth * (grid ? 67 : 55) / 100);
+        // Reserve the detail footer, including all three actions for a ready personal order.
+        return Math.max(80, Math.min(availableWidth - 202, availableWidth * (grid ? 67 : 55) / 100));
     }
 
     public static int gridCellMinWidth(int browserWidth) {

@@ -12,16 +12,21 @@ public record BoardRequest(
         String objectiveType,
         String objectiveTarget,
         int objectiveIndex,
-        CreateDraft create, java.util.UUID session, int page
+        CreateDraft create, java.util.UUID session, int page, BoardQuery query
 ) {
     public BoardRequest(Action action, String id, String source, String pool, String type, String target,
                         int index, CreateDraft draft) {
-        this(action, id, source, pool, type, target, index, draft, null, 0);
+        this(action, id, source, pool, type, target, index, draft, null, 0, null);
     }
 
     public BoardRequest forSession(java.util.UUID session, int page) {
         return new BoardRequest(action, bountyId, bountySource, poolId, objectiveType,
-                objectiveTarget, objectiveIndex, create, session, Math.max(0, page));
+                objectiveTarget, objectiveIndex, create, session, Math.max(0, page), query);
+    }
+
+    public BoardRequest withQuery(BoardQuery value) {
+        return new BoardRequest(action, bountyId, bountySource, poolId, objectiveType,
+                objectiveTarget, objectiveIndex, create, session, page, value);
     }
 
     public static final int MAX_IDENTIFIER_CHARS = 128;

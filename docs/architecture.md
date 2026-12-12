@@ -12,7 +12,11 @@ The common engine is pure Java and has no Minecraft or Economy implementation de
 
 ## Server-authoritative bounty board
 
-`/bounties` opens an OpenUI screen from a server-produced `BoardSnapshot`. The protocol is deliberately small: the client sends `BoardRequest` intent such as refresh, accept, cancel, claim, create or deliver. Legacy `ROLL` requests remain recognizable for protocol compatibility but are rejected by `BoardActionPolicy` before any generation can occur. The packet context supplies the acting player; player UUIDs, progress values and payment results are never accepted from the client.
+Interacting with a placed Bounty Board opens the OpenUI screen. The server sends a `BoardSnapshot` and the client sends `BoardRequest` actions such as refresh, accept, cancel, claim, create and deliver. [Chat commands](commands.md) return text and call the same server-side action handler without opening a screen.
+
+The server combines generated work and accepted player contracts for **My Jobs**. For large snapshots it applies `BoardQuery` to the selected tab before dividing results into pages. A complete snapshot uses the same search, filter and sort rules on the client. Each order carries the board’s `special` flag independently of its scope and reward rarity.
+
+The server identifies the player from the packet context or command source. It derives progress and payment results from trusted state. `BoardActionPolicy` rejects legacy `ROLL` requests before generation.
 
 Before mutation, `BountyBoardServer` re-resolves the referenced contract and validates state, ownership/claimant, audience and request bounds. Posted-bounty forms also have objective/audience/outstanding-contract/lifetime limits. Board JSON payloads are size-bounded before parsing.
 

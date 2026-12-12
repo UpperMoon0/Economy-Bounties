@@ -38,6 +38,47 @@ public final class EconomyBountiesGameTests {
     private EconomyBountiesGameTests() { }
 
     @GameTest(template = "economy_bounties_gametest_empty", timeoutTicks = 80)
+    public static void bountyCommandsStayInChatWithoutAPlayConnection(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var feedback = new java.util.ArrayList<String>();
+        // A board snapshot would require a real play connection. Only the text
+        // path can complete with this deliberately disconnected player.
+        var player = new ServerPlayer(server, helper.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "BountyCliTester")) {
+            @Override public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+                feedback.add(message.getString());
+            }
+        };
+        helper.assertTrue(player.connection == null, "CLI fixture unexpectedly has a play connection");
+        var dispatcher = server.getCommands().getDispatcher();
+        var source = player.createCommandSourceStack();
+        Map<String, String> commands = new java.util.LinkedHashMap<>();
+        commands.put("bounties", "/bounties help actions");
+        commands.put("bounties help", "/bounties help post");
+        commands.put("bounties refresh", "/bounties list");
+        commands.put("bounties post new 12.35 60 Apple cart", "Apple cart");
+        commands.put("bounties post add deliver_item minecraft:apple 3", "1 objective");
+        commands.put("bounties post add craft_item minecraft:bread 1", "2 objectives");
+        commands.put("bounties post group team:farmers", "private");
+        commands.put("bounties post preview", "#2 economy_bounties:craft_item minecraft:bread");
+        for (var step : commands.entrySet()) {
+            feedback.clear();
+            try {
+                helper.assertTrue(dispatcher.execute(step.getKey(), source) == 1, "Command failed: " + step.getKey());
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                throw new AssertionError("Could not dispatch " + step.getKey(), e);
+            }
+            helper.assertTrue(feedback.stream().anyMatch(line -> line.contains(step.getValue())),
+                    "Missing text feedback for " + step.getKey());
+        }
+        helper.assertTrue(feedback.stream().anyMatch(line -> line.contains("\ue000 12.35")),
+                "The preview must preserve the coin glyph and cents");
+        helper.assertTrue(EconomyBountiesRuntime.posted().listCreatedBy(player.getUUID(), Instant.now()).isEmpty(),
+                "Previewing a draft must not submit it");
+        helper.succeed();
+    }
+
+    @GameTest(template = "economy_bounties_gametest_empty", timeoutTicks = 80)
     public static void generatedDeliveriesConsumeRealInventoryAndCompleteExactObjectives(GameTestHelper helper) {
         helper.assertTrue(EconomyBountiesRuntime.ready(),
                 "Economy Bounties runtime must be ready before GameTests execute");

@@ -1,4 +1,5 @@
 {
+  "special": true,
   "id": "economy_bounties:harvest_festival",
   "scope": "shared",
   "slots": 2,

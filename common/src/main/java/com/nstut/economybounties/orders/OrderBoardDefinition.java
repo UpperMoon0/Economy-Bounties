@@ -15,8 +15,15 @@ public record OrderBoardDefinition(
         NamespacedId id, Scope scope, int slots, Duration restock, Duration rotation,
         boolean allowDiscard, long activeFrom, long activeUntil,
         BigDecimal minReward, BigDecimal maxReward,
-        List<Input> inputs, List<Prize> prizes
+        List<Input> inputs, List<Prize> prizes, boolean special
 ) {
+    public OrderBoardDefinition(NamespacedId id, Scope scope, int slots, Duration restock, Duration rotation,
+                                boolean allowDiscard, long activeFrom, long activeUntil,
+                                BigDecimal minReward, BigDecimal maxReward, List<Input> inputs, List<Prize> prizes) {
+        this(id, scope, slots, restock, rotation, allowDiscard, activeFrom, activeUntil,
+                minReward, maxReward, inputs, prizes, false);
+    }
+
     public enum Scope { PERSONAL, SHARED }
     public enum Timer { NONE, OFFER, ACCEPT }
 
