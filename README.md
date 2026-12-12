@@ -121,6 +121,12 @@ A progression addon supplies `ProgressionProvider.level(player, group)`. Minecra
 
 The built-in Economy adapter uses Economy 0.0.23+'s stable public API. Bounty transactions use namespaced causes such as `economy_bounties:bounty_reward`, with bounty identifiers and operation identifiers copied into structured transaction metadata. Generated rewards may be mint-backed or treasury-backed; player-posted bounty funds use the Economy server account as their transfer boundary.
 
-Jenkins fetches OpenUI MC 0.0.20 from [public Maven](https://nstut.cloud/maven) and verifies the release against source commit `17bb72160f4bee3a8647c25abef8aa8e3c7749b0`. It checks the five Economy 0.0.23 release JARs against `economy.lock.json` and the publisher receipt, then shares one isolated Maven repository across the three version groups. For a local build, supply the verified repository with `./gradlew -PnstutMaven=/absolute/path/to/maven testAllVersions buildAll`. The build uses Gradle 9.1 and JDK 25 with Java 17 and 21 toolchains.
+Jenkins fetches OpenUI MC 0.0.20 from [public Maven](https://nstut.cloud/maven) and verifies the release against source commit `17bb72160f4bee3a8647c25abef8aa8e3c7749b0`. It checks the five Economy 0.0.23 release JARs against `economy.lock.json` and the publisher receipt, then shares one isolated Maven repository across the three version groups. For a local build, use Python 3.10+, JDK 25 and the bundled Gradle 9.1 wrapper. Set `JAVA_HOME_17` and `JAVA_HOME_21` if Gradle cannot discover the other toolchains. The helper downloads the published binaries, checks their SHA-256 hashes and prints the isolated repository path.
+
+```sh
+maven=$(python3 tools/stage_dependencies.py) && ./gradlew "-PnstutMaven=$maven" testAllVersions buildAll
+```
+
+On PowerShell, use `$maven = python tools/stage_dependencies.py` and then `.\gradlew.bat "-PnstutMaven=$maven" testAllVersions buildAll` after a successful download.
 
 See [`docs/architecture.md`](docs/architecture.md) for boundary rules and persistence/recovery details.
