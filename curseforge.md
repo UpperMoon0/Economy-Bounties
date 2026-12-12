@@ -11,6 +11,8 @@
 
 Economy Bounties handles the bounty rules and player progress. [NsTut Economy](https://www.curseforge.com/minecraft/mc-mods/nstut-economy) is the companion mod for accounts, currency, and transactions.
 
-**Development status:** The core engine is in early development. Minecraft loader and Economy payout integration are planned.
+Place a Bounty Board or run `/bounties`. Accept an order, track it under **My Jobs** and claim the reward after completing its objectives. Players can also post funded contracts with eligibility rules and deadlines.
+
+Install Economy 0.0.23 or later and Architectury API on both sides. Clients also need OpenUI MC 0.0.20 or later. Fabric installations require Fabric API. Choose matching files for Fabric or Forge 1.20.1, Fabric or NeoForge 1.21.1, or NeoForge 26.1.2.
 
 [Source code and architecture](https://github.com/UpperMoon0/Economy-Bounties)

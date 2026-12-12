@@ -9,6 +9,9 @@ import java.util.UUID;
 
 public interface PostedBountyService {
     CreateResult create(UUID creatorId, CreateRequest request, Instant now);
+    default CreateResult createOnce(UUID creatorId, UUID submission, CreateRequest request, Instant now) {
+        throw new UnsupportedOperationException("Idempotent creation unavailable");
+    }
     ActionResult accept(UUID playerId, UUID bountyId, Instant now);
     ActionResult cancel(UUID creatorId, UUID bountyId, Instant now);
     List<PostedBountyView> recordProgress(ProgressEvent event, Instant now);
@@ -37,6 +40,9 @@ public interface PostedBountyService {
             if (description.length() > 512) throw new IllegalArgumentException("description is too long");
             if (objectives.isEmpty() || objectives.size() > 16) throw new IllegalArgumentException("objectives must contain 1..16 entries");
             if (rewardAmount == null || rewardAmount.signum() <= 0) throw new IllegalArgumentException("rewardAmount must be > 0");
+            if (rewardAmount.scale() < 0 || rewardAmount.scale() > 2
+                    || rewardAmount.compareTo(new BigDecimal("1000000000")) > 0)
+                throw new IllegalArgumentException("Reward must be at most 1000000000 with at most two decimals");
             if (audience == null) throw new NullPointerException("audience");
             if (lifetime == null || lifetime.isZero() || lifetime.isNegative()) throw new IllegalArgumentException("lifetime must be positive");
             for (ObjectiveDefinition objective : objectives) {

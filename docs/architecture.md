@@ -39,7 +39,7 @@ Player-posted contracts use explicit in-flight money states so disk state is com
 - `OPEN -> CANCELLING -> CANCELLED`
 - `OPEN/ACTIVE -> EXPIRING -> EXPIRED`
 
-On server load/maintenance, pending funding, payout and refund states are retried. Economy operation identifiers are deterministic per bounty operation, allowing the Economy adapter to recognize already-recorded transfers when recovery retries an operation.
+On server load and maintenance, the service checks pending funding against Economy's durable receipt without ever initiating a new debit. Payouts and refunds use stable operation IDs on retry. Preserve the Economy account data and its payment witness together. If a legacy operation has no matching durable receipt, reconcile it with account history before retrying. Never delete a receipt to force a payment. Economy operation identifiers are deterministic per bounty operation, allowing the Economy adapter to recognize already-recorded transfers when recovery retries an operation.
 
 World data is stored under the world's Economy Bounties data directory and is loaded only after the server/world is available. Datapack reload validates all bounty/objective definitions before replacing the active catalog.
 
@@ -62,8 +62,14 @@ Objective, progress-scope and reward metadata is namespaced and immutable at API
 
 ## Economy integration
 
-Economy Bounties requires Economy **0.0.23 or later**. `EconomyMoneyAdapter` uses only the supported top-level `com.nstut.economy.api` package, including `EconomyApi`, account interfaces, namespaced transaction causes and structured transaction metadata. It must never import `com.nstut.economy.api.internal`, `com.nstut.economy.core`, `trading`, `data`, or loader-specific implementation packages.
+Economy Bounties requires Economy **0.0.23 or later**. `EconomyMoneyAdapter` uses only the supported top-level `com.nstut.economy.api` package, including `DurablePayments`, namespaced transaction causes and structured transaction metadata. It must never import `com.nstut.economy.api.internal`, `com.nstut.economy.core`, `trading`, `data`, or loader-specific implementation packages.
 
-Runtime metadata uses 0.0.23 as the minimum version and accepts later compatible releases. Client installations require OpenUI MC 0.0.16 or later.
+Runtime metadata uses 0.0.23 as the minimum version and accepts later compatible releases. Client installations require OpenUI MC 0.0.20 or later.
 
-CI checks forward compatibility against current `Economy/main` without granting Bounties source-level access to Economy internals: CI publishes Economy's public Maven artifacts to the local repository first, verifies the expected artifacts exist, and then resolves/tests/builds Economy Bounties through those coordinates. This catches both stable-API drift and broken transitive publication metadata.
+Jenkins fetches OpenUI MC 0.0.20 from [public Maven](https://nstut.cloud/maven) and verifies the release against source commit `17bb72160f4bee3a8647c25abef8aa8e3c7749b0`. It checks the five Economy 0.0.23 release JARs against `economy.lock.json` and the publisher receipt, then shares one isolated Maven repository across the three version groups. For a local build, supply the verified repository with `./gradlew -PnstutMaven=/absolute/path/to/maven testAllVersions buildAll`. The build uses Gradle 9.1 and JDK 25 with Java 17 and 21 toolchains.
+
+## Delivery and history
+
+Each delivery checkpoints the consumed inventory and a marker in the same player save before recording progress. A matching progress delta confirms delivery on login. If no progress was saved, the server restores the original stacks only when the recorded slot contents still match. Conflicts block further delivery pending reconciliation.
+
+The JSON stores keep the latest 64 terminal records in each active snapshot. Older settled jobs move to per-ID archives. Retain those archives with the world for idempotent retries. Pending payments and unclaimed work stay in the active snapshot.

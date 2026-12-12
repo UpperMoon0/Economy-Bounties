@@ -2,6 +2,7 @@ package com.nstut.economybounties.minecraft;
 
 import com.nstut.economybounties.api.*;
 import com.nstut.economybounties.board.BoardRequest;
+import com.nstut.economybounties.board.BoardCodec;
 import com.nstut.economybounties.board.BoardActionPolicy;
 import com.nstut.economybounties.board.BoardSnapshot;
 import com.nstut.economybounties.network.BountyNetwork;
@@ -31,20 +32,25 @@ public final class BountyBoardServer {
 
     private BountyBoardServer() { }
 
-    public static void open(ServerPlayer player) { send(player, ""); }
+    public static void open(ServerPlayer player) {
+        BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, ""), 0, UUID.randomUUID(), true, "", false));
+    }
 
     public static void handle(ServerPlayer player, BoardRequest request) {
         if (player == null || request == null) return;
         if (!EconomyBountiesRuntime.ready()) {
-            send(player, "Economy Bounties is still starting");
+            BountyNetwork.sendSnapshot(player, BoardCodec.page(new BoardSnapshot(List.of(), List.of(), List.of(),
+                    "Economy Bounties is still starting"), 0, request.session(), false, request.bountyId(), false));
             return;
         }
         // Legacy clients can still encode ROLL. Do not trust the absence
         // of its UI button: deny the request at the authoritative entry point.
         if (!BoardActionPolicy.allowFromPlayer(request.action())) {
-            send(player, BoardActionPolicy.manualRollNotice());
+            BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, BoardActionPolicy.manualRollNotice()),
+                    request.page(), request.session(), false, "", false));
             return;
         }
+        boolean accepted = false;
         String notice;
         try {
             notice = switch (request.action()) {
@@ -59,7 +65,12 @@ public final class BountyBoardServer {
                 case ACCEPT_POSTED -> posted(player, request.bountyId(), PostedAction.ACCEPT);
                 case CANCEL_POSTED -> posted(player, request.bountyId(), PostedAction.CANCEL);
                 case CLAIM_POSTED -> posted(player, request.bountyId(), PostedAction.CLAIM);
-                case CREATE_POSTED -> createPosted(player, request.create());
+                case CREATE_POSTED -> {
+                    var result = createPosted(player, uuid(request.bountyId()), request.create());
+                    accepted = result.status() == PostedBountyService.CreateResult.Status.CREATED;
+                    yield result.message().isBlank() ? (accepted ? "Posted bounty funded" : "Awaiting funding confirmation")
+                            : result.message();
+                }
                 case DELIVER -> BountyDeliveryService.deliver(player, request.bountySource(), request.bountyId(),
                         request.objectiveIndex(), request.objectiveType(), request.objectiveTarget());
             };
@@ -68,11 +79,9 @@ public final class BountyBoardServer {
         } catch (RuntimeException error) {
             notice = "Bounty action failed safely (" + error.getClass().getSimpleName() + ')';
         }
-        send(player, notice);
-    }
-
-    public static void send(ServerPlayer player, String notice) {
-        BountyNetwork.sendSnapshot(player, snapshot(player, notice));
+        String submission = request.action() == BoardRequest.Action.CREATE_POSTED ? request.bountyId() : "";
+        BountyNetwork.sendSnapshot(player, BoardCodec.page(snapshot(player, notice), request.page(),
+                request.session(), false, submission, accepted));
     }
 
     public static BoardSnapshot snapshot(ServerPlayer player, String notice) {
@@ -83,20 +92,19 @@ public final class BountyBoardServer {
         List<BoardSnapshot.BountyEntry> generated = EconomyBountiesRuntime.generatedFor(player.getUUID(), now).stream()
                 .sorted(Comparator.comparingInt((BountyView view) -> terminalGenerated(view.status()) ? 1 : 0)
                         .thenComparing(BountyView::offeredAt, Comparator.reverseOrder()))
-                .limit(40)
                 .map(BountyBoardServer::generatedEntry)
-                .sorted(Comparator.comparing(BoardSnapshot.BountyEntry::expiresAtEpochSecond))
                 .toList();
         List<BoardSnapshot.BountyEntry> posted = EconomyBountiesRuntime.postedFor(player.getUUID(), now).stream()
-                .sorted(Comparator.comparingInt((PostedBountyView view) -> terminalPosted(view.status()) ? 1 : 0)
+                .sorted(Comparator.comparingInt((PostedBountyView view) -> terminalPosted(view.status()) ? 3
+                        : player.getUUID().equals(view.claimantId()) ? 0
+                        : player.getUUID().equals(view.creatorId()) ? 1 : 2)
                         .thenComparing(PostedBountyView::createdAt, Comparator.reverseOrder()))
-                .limit(24)
                 .map(view -> postedEntry(player.getUUID(), view))
-                .sorted(Comparator.comparing(BoardSnapshot.BountyEntry::expiresAtEpochSecond))
                 .toList();
         int playerLevel = MinecraftAudienceProvider.experienceLevel(EconomyBountiesRuntime.server(), player.getUUID());
+        var counts = inventoryCounts(player);
         List<BoardSnapshot.OrderEntry> orders = EconomyBountiesRuntime.ordersFor(player.getUUID(), playerLevel, now)
-                .stream().map(card -> orderEntry(player, card)).toList();
+                .stream().map(card -> orderEntry(counts, card)).toList();
         return new BoardSnapshot(pools, generated, posted, notice, orders);
     }
 
@@ -110,24 +118,27 @@ public final class BountyBoardServer {
                 || status == PostedBountyStatus.CANCELLED;
     }
 
-    private static BoardSnapshot.OrderEntry orderEntry(ServerPlayer player, OrderBoardService.Card card) {
+    private static BoardSnapshot.OrderEntry orderEntry(java.util.Map<String, Long> counts, OrderBoardService.Card card) {
         return new BoardSnapshot.OrderEntry(card.board(), card.scope(), card.slot(),
                 card.offerId(), card.title(), card.item(), card.quantity(), card.reward(),
                 card.rarity(), card.timer(), card.status(), card.deadlineSeconds(), card.expiresAt(), card.restocksAt(),
                 card.canAccept(), card.canDiscard(),
-                card.canAccept() ? inventoryCount(player, card.item()) : 0L);
+                card.canAccept() ? counts.getOrDefault(card.item(), 0L) : 0L);
     }
 
     private static long inventoryCount(ServerPlayer player, String itemId) {
-        if (itemId == null || itemId.isBlank()) return 0;
-        long count = 0;
+        return inventoryCounts(player).getOrDefault(itemId, 0L);
+    }
+
+    private static java.util.Map<String, Long> inventoryCounts(ServerPlayer player) {
+        var counts = new java.util.HashMap<String, Long>();
         var inventory = player.getInventory();
-        for (int index = 0; index < inventory.getContainerSize(); index++) {
+        for (int index = 0; index < Math.min(36, inventory.getContainerSize()); index++) {
             ItemStack stack = inventory.getItem(index);
-            if (!stack.isEmpty() && itemId.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))
-                count += stack.getCount();
+            if (!stack.isEmpty() && BountyDeliveryService.plain(stack))
+                counts.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), (long) stack.getCount(), Long::sum);
         }
-        return count;
+        return counts;
     }
 
     /**
@@ -232,7 +243,8 @@ public final class BountyBoardServer {
         };
     }
 
-    private static String createPosted(ServerPlayer player, BoardRequest.CreateDraft draft) {
+    private static PostedBountyService.CreateResult createPosted(ServerPlayer player, UUID submission, BoardRequest.CreateDraft draft) {
+        BoardRequest.validate(draft);
         if (draft == null) throw new IllegalArgumentException("Missing bounty form");
         if (draft.objectives().isEmpty() || draft.objectives().size() > MAX_CREATE_OBJECTIVES) {
             throw new IllegalArgumentException("A posted bounty needs 1.." + MAX_CREATE_OBJECTIVES + " objectives");
@@ -249,15 +261,17 @@ public final class BountyBoardServer {
             throw new IllegalArgumentException("You already have too many outstanding posted bounties");
         }
 
-        BigDecimal reward;
-        try { reward = new BigDecimal(required(draft.reward(), "reward")); }
-        catch (NumberFormatException error) { throw new IllegalArgumentException("Reward must be a valid decimal number"); }
+        BigDecimal reward = BoardRequest.rewardValue(draft.reward());
+        if (!draft.icon().isBlank() && !BountyDeliveryService.validItem(draft.icon()))
+            throw new IllegalArgumentException("Unknown job icon");
 
         List<ObjectiveDefinition> objectives = new ArrayList<>();
         for (BoardRequest.ObjectiveDraft objective : draft.objectives()) {
             if (objective.amount() <= 0) throw new IllegalArgumentException("Objective amount must be positive");
             NamespacedId type = NamespacedId.parse(required(objective.type(), "objective type"));
             String target = required(objective.target(), "objective target");
+            if (!BountyDeliveryService.validTarget(type, target))
+                throw new IllegalArgumentException("Unknown or unsupported target " + target);
             objectives.add(new ObjectiveDefinition(type, target,
                     new LongRange(objective.amount(), objective.amount()), java.util.Map.of()));
         }
@@ -266,13 +280,7 @@ public final class BountyBoardServer {
         PostedBountyService.CreateRequest request = new PostedBountyService.CreateRequest(
                 draft.title(), draft.description(), draft.icon(), objectives, reward, audience,
                 Duration.ofMinutes(draft.lifetimeMinutes()));
-        PostedBountyService.CreateResult result = EconomyBountiesRuntime.posted().create(player.getUUID(), request, Instant.now());
-        if (!result.message().isBlank()) return result.message();
-        return switch (result.status()) {
-            case CREATED -> "Posted bounty created and funded";
-            case FUNDING_PENDING -> "Bounty saved; funding recovery is pending";
-            case REJECTED -> "Bounty creation rejected";
-        };
+        return EconomyBountiesRuntime.posted().createOnce(player.getUUID(), submission, request, Instant.now());
     }
 
     private static BountyAudience audience(BoardRequest.AudienceDraft draft) {
@@ -313,10 +321,10 @@ public final class BountyBoardServer {
         List<BoardSnapshot.ObjectiveEntry> objectives = IntStream.range(0, view.objectives().size()).mapToObj(index -> {
             BountyObjectiveView objective = view.objectives().get(index);
             return new BoardSnapshot.ObjectiveEntry(index, objective.definition().type().toString(), objective.definition().target(),
-                    objective.requiredAmount(), objective.progress(), active && isDelivery(objective.definition().type()));
+                    objective.requiredAmount(), objective.progress(), active && objective.progress() < objective.requiredAmount() && isDelivery(objective.definition().type()));
         }).toList();
         return new BoardSnapshot.BountyEntry(view.instanceId().toString(), "generated",
-                view.definition().id().toString(), "Group " + view.definition().group() + " • Tier " + view.definition().tier(), "",
+                view.definition().reward().metadata().getOrDefault("order_title", view.definition().id().toString()), "Group " + view.definition().group() + " • Tier " + view.definition().tier(), "",
                 view.rewardAmount().toPlainString(), view.status().name(), view.expiresAt().getEpochSecond(), objectives,
                 view.status() == BountyStatus.OFFERED,
                 view.status() == BountyStatus.OFFERED || view.status() == BountyStatus.ACTIVE,
@@ -330,7 +338,7 @@ public final class BountyBoardServer {
         List<BoardSnapshot.ObjectiveEntry> objectives = IntStream.range(0, view.objectives().size()).mapToObj(index -> {
             PostedBountyObjectiveView objective = view.objectives().get(index);
             return new BoardSnapshot.ObjectiveEntry(index, objective.definition().type().toString(), objective.definition().target(),
-                    objective.targetAmount(), objective.progress(), activeForPlayer && isDelivery(objective.definition().type()));
+                    objective.targetAmount(), objective.progress(), activeForPlayer && !objective.complete() && isDelivery(objective.definition().type()));
         }).toList();
         String owner = "Creator " + shortId(view.creatorId());
         if (view.claimantId() != null) owner += " • Claimant " + shortId(view.claimantId());

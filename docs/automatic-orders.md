@@ -1,13 +1,13 @@
 # Automatic Orders — implementation and datapack guide
 
-Automatic Orders replace player-initiated system bounty rolling. Accepted automatic orders appear in **Contracts**, while player-funded **Posted** contracts remain separate. A server maintains the rotating board slots; the player only selects an offered order. Accepting creates a normal generated bounty with the existing item-consumption, progress, Economy payout and idempotent claim flow.
+Automatic Orders replace player-initiated system bounty rolling. Accepted automatic orders appear in **My Jobs**, while player-funded **Player Jobs** contracts remain separate. A server maintains the rotating board slots; the player only selects an offered order. Accepting creates a normal generated bounty with the existing item-consumption, progress, Economy payout and idempotent claim flow.
 
 ## Player experience
 
 - **Orders** is the initial tab when opening the Bounty Board block or `/bounties`.
 - **All / Personal / Global** scopes are independent of **Normal / Special** type tags. A special may be personal or global. Search, status, sort, Ready-only, and Grid/List controls refine the browser without requesting new server-generated offers.
 - **Personal** offers are per-player and can be discarded for a cooldown. **Global** offers are server-wide and can be claimed by exactly one player; stale attempts fail. **Daily Special** and **Harvest Festival** demonstrate recurring daily and bounded event pools.
-- Each available order previews the number of matching items currently in the player's server inventory. When the entire delivery is in the bag, **Deliver now** completes acceptance, scoped inventory consumption, and payout in one click. If short on items, **Accept** tracks the job under **Contracts**. A payout failure after delivery remains retryable in **Contracts**.
+- Each available order previews the number of matching items currently in the player's server inventory. When the entire delivery is in the bag, **Deliver now** completes acceptance, scoped inventory consumption, and payout in one click. If short on items, **Accept** tracks the job under **My Jobs**. A payout failure after delivery remains retryable in **My Jobs**.
 - Accept/Deliver sends the board ID, slot index, and current offer UUID. The server checks all three against persisted state. No client-supplied inventory counts, reward amounts or completed objectives are trusted.
 - A slot is **not** restocked when the player accepts. It restocks after the accepted contract is *claimed, cancelled or expired* and the configured cooldown passes.
 - The UI requests a refreshed server snapshot every 20 seconds while open. All deadlines and restock decisions are validated from the server clock.
@@ -45,7 +45,7 @@ Place one JSON file under `data/<namespace>/order_boards/<name>.json`. Four bund
 
 **Timers:** `none` means no meaningful delivery deadline after acceptance (a bounded 10-year engine expiry is used); the *offer* still rotates according to `rotation_seconds`. `offer` starts the expiration clock when the offer first appears. `accept` starts the delivery deadline when it is accepted, while the unaccepted offer still rotates normally. In every case expired/rotated offers cannot be accepted.
 
-**Schedules:** Optional `active_from_epoch` (inclusive) and `active_until_epoch` (exclusive) bound a whole event board in UTC epoch seconds. Each reward tier may supply `start_hour_utc` and `end_hour_utc` for a daily availability window. Both values 0 make a tier eligible all day. The generator excludes ineligible tiers instead of delaying claims; already accepted work remains in the Contracts tab when an event ends.
+**Schedules:** Optional `active_from_epoch` (inclusive) and `active_until_epoch` (exclusive) bound a whole event board in UTC epoch seconds. Each reward tier may supply `start_hour_utc` and `end_hour_utc` for a daily availability window. Both values 0 make a tier eligible all day. The generator excludes ineligible tiers instead of delaying claims; already accepted work remains in the My Jobs tab when an event ends.
 
 **Input and reward independence:** The server first chooses one weighted eligible input, then one weighted eligible reward tier. Quantities are sampled inside the configured range. Define broad pools rather than duplicating hundreds of cross-product templates.
 
@@ -55,7 +55,7 @@ Place one JSON file under `data/<namespace>/order_boards/<name>.json`. Four bund
 
 ## Persistence and safety
 
-The board state lives in the world folder under `data/economy_bounties/order_boards/<board_id>/<owner_uuid>.json`; shared boards use `shared.json`. Writes use an atomic replace when supported by the filesystem. The generated bounty lives separately in the existing per-player bounty store.
+The board state lives in the world folder under `data/economy_bounties/order_boards/v2-<board_uuid>/<owner_uuid>.json`; shared boards use `shared.json`. Writes require atomic replacement. The board UUID is derived from the complete board ID. Ambiguous legacy paths require manual reconciliation. The generated bounty lives separately in the existing per-player bounty store.
 
 Acceptance uses a write-ahead **claimant lock**: save the slot claimant first, grant a server-derived bounty using a deterministic instance ID, and mark the grant complete. On restart a pending grant is reconciled for the original claimant; another player cannot steal the locked offer. An expired pending timed claim is released after cooldown if no bounty was granted. The Economy operation remains idempotent and delivery consumes only the exact matching inventory and objective.
 

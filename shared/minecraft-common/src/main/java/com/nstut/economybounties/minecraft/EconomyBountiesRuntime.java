@@ -100,6 +100,10 @@ public final class EconomyBountiesRuntime {
         return ready() ? posted.listVisible(playerId, now) : List.of();
     }
 
+    static void maintain() {
+        if (ready()) posted.maintain(Instant.now());
+    }
+
     public static void recordProgress(ProgressEvent event) {
         if (!ready()) return;
         Instant now = Instant.now();

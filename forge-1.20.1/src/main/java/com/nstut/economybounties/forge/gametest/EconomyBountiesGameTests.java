@@ -10,7 +10,10 @@ import com.nstut.economybounties.api.LongRange;
 import com.nstut.economybounties.api.NamespacedId;
 import com.nstut.economybounties.api.ObjectiveDefinition;
 import com.nstut.economybounties.api.RewardDefinition;
+import com.nstut.economybounties.core.DeliveryReceipt;
 import com.nstut.economybounties.minecraft.BountyDeliveryService;
+import net.minecraft.world.level.storage.PlayerDataStorage;
+import net.minecraft.world.level.storage.LevelResource;
 import com.nstut.economybounties.minecraft.EconomyBountiesRuntime;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -39,7 +42,19 @@ public final class EconomyBountiesGameTests {
         helper.assertTrue(EconomyBountiesRuntime.ready(),
                 "Economy Bounties runtime must be ready before GameTests execute");
 
-        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        // A mock network login lacks a Netty channel for Forge's join hooks.
+        var server = helper.getLevel().getServer();
+        var storage = playerStorage(server);
+        ServerPlayer player = new ServerPlayer(server, helper.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "BountyTester")) {
+            @Override public boolean addTag(String tag) {
+                boolean added = super.addTag(tag);
+                // Forge omits disconnected players from saveAll. Exercise the same
+                // vanilla playerdata serializer and world files for the offline fixture.
+                if (added && tag.startsWith(DeliveryReceipt.PREFIX)) storage.save(this);
+                return added;
+            }
+        };
         NamespacedId group = NamespacedId.parse("economy_bounties:gametest_delivery");
         BountyDefinition definition = new BountyDefinition(
                 NamespacedId.parse("economy_bounties:gametest_delivery"),
@@ -77,7 +92,31 @@ public final class EconomyBountiesGameTests {
         helper.assertTrue(active.status() == BountyStatus.ACTIVE,
                 "Accepted GameTest bounty must become active");
 
-        player.getInventory().add(new ItemStack(Items.IRON_INGOT, 8));
+        ItemStack named = new ItemStack(Items.IRON_INGOT, 5);
+        named.setHoverName(net.minecraft.network.chat.Component.literal("Keepsake"));
+        player.getInventory().setItem(0, named);
+        player.getInventory().setItem(40, new ItemStack(Items.IRON_INGOT, 5));
+        BountyDeliveryService.deliver(player, "generated", offered.instanceId().toString(), 0,
+                BuiltinObjectiveTypes.DELIVER_ITEM.toString(), "minecraft:iron_ingot");
+        helper.assertTrue(named.getCount() == 5 && player.getOffhandItem().getCount() == 5,
+                "Delivery must leave renamed and equipped items alone");
+        helper.assertTrue(EconomyBountiesRuntime.generated().get(player.getUUID(), offered.instanceId(),
+                Instant.now()).orElseThrow().objectives().get(0).progress() == 0,
+                "Excluded stacks cannot advance an objective");
+        player.getInventory().setItem(40, ItemStack.EMPTY);
+
+        // Recreate a crash immediately after the consumed inventory reached disk
+        // and before objective progress was written.
+        player.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 3));
+        var interrupted = new DeliveryReceipt(java.util.UUID.randomUUID(), player.getUUID(), "generated",
+                offered.instanceId(), 0, 0, false, "minecraft:iron_ingot",
+                List.of(new DeliveryReceipt.Slot(0, 8, 5)));
+        helper.assertTrue(player.addTag(interrupted.encode()), "Could not save interrupted inventory");
+        reloadInventory(player);
+        BountyDeliveryService.recover(player);
+        helper.assertTrue(countItem(player, Items.IRON_INGOT) == 8, "Uncredited delivery must restore five items");
+        BountyDeliveryService.recover(player);
+        helper.assertTrue(countItem(player, Items.IRON_INGOT) == 8, "Recovery must not double-refund");
         String itemResult = BountyDeliveryService.deliver(
                 player,
                 "generated",
@@ -100,6 +139,10 @@ public final class EconomyBountiesGameTests {
         helper.assertTrue(itemResult.startsWith("Delivered 5 item"),
                 "Item delivery response must report the credited amount");
 
+        // Replay the same inventory file after progress made it to disk.
+        reloadInventory(player);
+        BountyDeliveryService.recover(player);
+        helper.assertTrue(countItem(player, Items.IRON_INGOT) == 3, "Credited checkpoint must not refund");
         player.getInventory().add(new ItemStack(Items.WATER_BUCKET));
         String fluidResult = BountyDeliveryService.deliver(
                 player,
@@ -109,6 +152,8 @@ public final class EconomyBountiesGameTests {
                 BuiltinObjectiveTypes.DELIVER_FLUID.toString(),
                 "minecraft:water");
 
+        reloadInventory(player);
+        BountyDeliveryService.recover(player);
         BountyView afterFluid = EconomyBountiesRuntime.generated()
                 .get(player.getUUID(), offered.instanceId(), Instant.now())
                 .orElseThrow(() -> new AssertionError("Completed bounty must still exist"));
@@ -135,5 +180,38 @@ public final class EconomyBountiesGameTests {
             if (stack.is(item)) total += stack.getCount();
         }
         return total;
+    }
+
+    private static void reloadInventory(ServerPlayer player) {
+        var file = player.getServer().getWorldPath(LevelResource.PLAYER_DATA_DIR)
+                .resolve(player.getStringUUID() + ".dat");
+        try {
+            var saved = net.minecraft.nbt.NbtIo.readCompressed(file.toFile());
+            player.getInventory().load(saved.getList("Inventory", net.minecraft.nbt.Tag.TAG_COMPOUND));
+            var tags = saved.getList("Tags", net.minecraft.nbt.Tag.TAG_STRING);
+            for (int i = 0; i < tags.size(); i++) {
+                String marker = tags.getString(i);
+                if (marker.startsWith(DeliveryReceipt.PREFIX)) {
+                    player.getTags().add(marker);
+                    return;
+                }
+            }
+            throw new AssertionError("Missing delivery receipt in playerdata");
+        } catch (java.io.IOException error) {
+            throw new AssertionError("Missing durable playerdata", error);
+        }
+    }
+
+    private static PlayerDataStorage playerStorage(net.minecraft.server.MinecraftServer server) {
+        for (var field : net.minecraft.server.MinecraftServer.class.getDeclaredFields()) {
+            if (field.getType() != PlayerDataStorage.class) continue;
+            try {
+                field.setAccessible(true);
+                return (PlayerDataStorage) field.get(server);
+            } catch (IllegalAccessException error) {
+                throw new AssertionError(error);
+            }
+        }
+        throw new AssertionError("Missing GameTest player storage");
     }
 }

@@ -31,6 +31,8 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     private final ObjectiveRegistry objectiveRegistry;
     private final PostedBountyStore store;
     private final EscrowProvider escrow;
+    private final Map<UUID, java.util.Set<UUID>> active = new LinkedHashMap<>();
+    private Instant nextMaintenance = Instant.MIN;
     private final Map<UUID, PostedBountyView> bounties = new LinkedHashMap<>();
 
     public DefaultPostedBountyService(AudienceProvider audienceProvider, ObjectiveRegistry objectiveRegistry,
@@ -43,16 +45,44 @@ public final class DefaultPostedBountyService implements PostedBountyService {
             PostedBountyView previous = bounties.putIfAbsent(view.bountyId(), view);
             if (previous != null) throw new IllegalStateException("Duplicate posted bounty id " + view.bountyId());
         }
+        reindex();
+    }
+
+    private void reindex() {
+        active.clear();
+        for (PostedBountyView view : bounties.values()) {
+            if (view.status() == PostedBountyStatus.ACTIVE) {
+                active.computeIfAbsent(view.claimantId(), ignored -> new java.util.HashSet<>()).add(view.bountyId());
+            }
+        }
     }
 
     @Override
     public synchronized CreateResult create(UUID creatorId, CreateRequest request, Instant now) {
+        return createOnce(creatorId, UUID.randomUUID(), request, now);
+    }
+
+    @Override
+    public synchronized CreateResult createOnce(UUID creatorId, UUID submission, CreateRequest request, Instant now) {
         Objects.requireNonNull(creatorId, "creatorId");
+        Objects.requireNonNull(submission, "submission");
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(now, "now");
         for (ObjectiveDefinition objective : request.objectives()) objectiveRegistry.validate(objective);
 
-        UUID id = UUID.randomUUID();
+        UUID id = UUID.nameUUIDFromBytes((creatorId + ":" + submission)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        PostedBountyView previous = bounties.get(id);
+        if (previous == null) previous = store.archived(id).orElse(null);
+        if (previous != null && previous.status() == PostedBountyStatus.FUNDING
+                && "rejected".equals(previous.fundingTransactionId())) {
+            return new CreateResult(CreateResult.Status.REJECTED, null, "Funding previously rejected");
+        }
+        if (previous != null) {
+            return new CreateResult(previous.status() == PostedBountyStatus.FUNDING
+                    ? CreateResult.Status.FUNDING_PENDING : CreateResult.Status.CREATED, previous,
+                    "This request was already recorded");
+        }
         List<PostedBountyObjectiveView> objectives = request.objectives().stream()
                 .map(def -> new PostedBountyObjectiveView(def, def.amount().min(), 0)).toList();
         PostedBountyView funding = new PostedBountyView(id, creatorId, null, request.title(), request.description(),
@@ -61,10 +91,19 @@ public final class DefaultPostedBountyService implements PostedBountyService {
         bounties.put(id, funding);
         save();
 
-        EscrowProvider.Result result = safeFund(funding);
+        EscrowProvider.Result result;
+        try {
+            result = escrow.fund(id, creatorId, funding.rewardAmount(), metadata(funding));
+        } catch (RuntimeException uncertain) {
+            result = null;
+        }
+        if (result == null) {
+            return new CreateResult(CreateResult.Status.FUNDING_PENDING, funding, "Awaiting payment confirmation");
+        }
         if (!result.success()) {
-            return new CreateResult(CreateResult.Status.FUNDING_PENDING, funding,
-                    result.message().isBlank() ? "Escrow funding is pending" : result.message());
+            reject(funding);
+            save();
+            return new CreateResult(CreateResult.Status.REJECTED, null, result.message());
         }
         PostedBountyView open = copy(funding, null, objectives, PostedBountyStatus.OPEN,
                 result.transactionId(), "", "");
@@ -109,10 +148,11 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     public synchronized List<PostedBountyView> recordProgress(ProgressEvent event, Instant now) {
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(now, "now");
-        recover(now);
         List<PostedBountyView> changed = new ArrayList<>();
         boolean dirty = false;
-        for (PostedBountyView view : List.copyOf(bounties.values())) {
+        for (UUID id : active.getOrDefault(event.playerId(), java.util.Set.of())) {
+            PostedBountyView view = bounties.get(id);
+            if (!now.isBefore(view.expiresAt())) continue;
             if (view.status() != PostedBountyStatus.ACTIVE || !event.playerId().equals(view.claimantId())) continue;
             List<PostedBountyObjectiveView> updated = new ArrayList<>(view.objectives().size());
             boolean viewChanged = false;
@@ -124,7 +164,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
                     long delta = type.progressDelta(objective.definition(), event);
                     if (delta < 0) throw new IllegalStateException("ObjectiveType returned a negative progress delta");
                     if (delta > 0) {
-                        progress = Math.min(objective.targetAmount(), Math.addExact(progress, delta));
+                        progress += Math.min(objective.targetAmount() - progress, delta);
                         viewChanged = true;
                     }
                 }
@@ -169,13 +209,14 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     }
 
     @Override public synchronized Optional<PostedBountyView> get(UUID bountyId, Instant now) {
-        return Optional.ofNullable(maintainOne(bountyId, now));
+        return Optional.ofNullable(maintainOne(bountyId, now))
+                .or(() -> store.archived(bountyId).filter(v -> v.status() != PostedBountyStatus.FUNDING));
     }
 
     @Override
     public synchronized List<PostedBountyView> listVisible(UUID playerId, Instant now) {
         Objects.requireNonNull(playerId, "playerId");
-        recover(now);
+        maintain(now);
         return bounties.values().stream()
                 .filter(view -> view.creatorId().equals(playerId) || playerId.equals(view.claimantId())
                         || view.status() == PostedBountyStatus.OPEN && view.audience().isEligible(playerId, audienceProvider))
@@ -186,7 +227,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     @Override
     public synchronized List<PostedBountyView> listCreatedBy(UUID creatorId, Instant now) {
         Objects.requireNonNull(creatorId, "creatorId");
-        recover(now);
+        maintain(now);
         return bounties.values().stream().filter(view -> view.creatorId().equals(creatorId))
                 .sorted(Comparator.comparing(PostedBountyView::createdAt).reversed()).toList();
     }
@@ -199,12 +240,18 @@ public final class DefaultPostedBountyService implements PostedBountyService {
             if (view == null) continue;
             switch (view.status()) {
                 case FUNDING -> {
-                    EscrowProvider.Result funded = safeFund(view);
-                    if (funded.success()) {
+                    // Never initiate a new debit during recovery, including after expiry.
+                    Optional<Boolean> paid;
+                    try { paid = escrow.funded(view.bountyId()); }
+                    catch (RuntimeException unavailable) { continue; }
+                    if (paid.isEmpty()) continue;
+                    if (!paid.get()) {
+                        reject(view);
+                    } else {
                         bounties.put(view.bountyId(), copy(view, null, view.objectives(), PostedBountyStatus.OPEN,
-                                funded.transactionId(), view.payoutTransactionId(), view.refundTransactionId()));
-                        save();
+                                "confirmed", view.payoutTransactionId(), view.refundTransactionId()));
                     }
+                    save();
                 }
                 case PAYING -> {
                     EscrowProvider.Result paid = safePayout(view);
@@ -230,9 +277,20 @@ public final class DefaultPostedBountyService implements PostedBountyService {
         }
     }
 
+    public synchronized void maintain(Instant now) {
+        if (!now.isBefore(nextMaintenance)) {
+            nextMaintenance = now.plusSeconds(15);
+            recover(now);
+        }
+    }
+
     private PostedBountyView maintainOne(UUID bountyId, Instant now) {
         Objects.requireNonNull(bountyId, "bountyId");
-        recover(now);
+        PostedBountyView current = bounties.get(bountyId);
+        if (current != null && (!now.isBefore(current.expiresAt())
+                && (current.status() == PostedBountyStatus.OPEN || current.status() == PostedBountyStatus.ACTIVE))) {
+            recover(now);
+        } else maintain(now);
         return bounties.get(bountyId);
     }
 
@@ -244,11 +302,6 @@ public final class DefaultPostedBountyService implements PostedBountyService {
         bounties.put(pending.bountyId(), done);
         save();
         return result(ActionResult.Status.SUCCESS, done, "");
-    }
-
-    private EscrowProvider.Result safeFund(PostedBountyView view) {
-        try { return requireResult(escrow.fund(view.bountyId(), view.creatorId(), view.rewardAmount(), metadata(view)), "fund"); }
-        catch (RuntimeException error) { return EscrowProvider.Result.failure("Escrow provider fund failed: " + error.getClass().getSimpleName()); }
     }
 
     private EscrowProvider.Result safePayout(PostedBountyView view) {
@@ -275,7 +328,32 @@ public final class DefaultPostedBountyService implements PostedBountyService {
         return Map.copyOf(values);
     }
 
-    private void save() { store.save(List.copyOf(bounties.values())); }
+    private void reject(PostedBountyView funding) {
+        // Persist the negative receipt before forgetting the funding intent.
+        store.archive(copy(funding, null, funding.objectives(), PostedBountyStatus.FUNDING, "rejected", "", ""));
+        bounties.remove(funding.bountyId());
+    }
+
+    private void save() {
+        try {
+            var settled = bounties.values().stream().filter(b -> switch (b.status()) {
+                case CLAIMED, EXPIRED, CANCELLED -> true;
+                default -> false;
+            }).toList();
+            for (int i = 0; i < settled.size() - 64; i++) {
+                PostedBountyView view = settled.get(i);
+                if (!store.archive(view)) break;
+                bounties.remove(view.bountyId());
+            }
+            store.save(List.copyOf(bounties.values()));
+        } catch (RuntimeException failure) {
+            bounties.clear();
+            for (PostedBountyView saved : store.load()) bounties.put(saved.bountyId(), saved);
+            throw failure;
+        } finally {
+            reindex();
+        }
+    }
 
     private static ActionResult result(ActionResult.Status status, PostedBountyView bounty, String message) {
         return new ActionResult(status, bounty, message);

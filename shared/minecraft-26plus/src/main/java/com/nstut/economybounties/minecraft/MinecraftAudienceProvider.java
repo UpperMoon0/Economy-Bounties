@@ -20,8 +20,8 @@ public final class MinecraftAudienceProvider implements AudienceProvider {
         if (player == null || groupId == null || groupId.isBlank()) return false;
         String raw = groupId.trim();
         if (raw.startsWith("team:")) return player.getTeam() != null && raw.substring(5).equals(player.getTeam().getName());
-        if (raw.startsWith("tag:")) return player.getTags().contains(raw.substring(4));
-        return player.getTeam() != null && raw.equals(player.getTeam().getName()) || player.getTags().contains(raw);
+        if (raw.startsWith("tag:")) return player.entityTags().contains(raw.substring(4));
+        return player.getTeam() != null && raw.equals(player.getTeam().getName()) || player.entityTags().contains(raw);
     }
 
     @Override public int progressionLevel(UUID playerId, NamespacedId progressionGroup) { return experienceLevel(server, playerId); }

@@ -9,6 +9,9 @@ import java.util.UUID;
  * operation idempotent for a bounty id so crash recovery can safely retry it.
  */
 public interface EscrowProvider {
+    /** Read-only reconciliation. A negative answer must prove no debit occurred. */
+    default java.util.Optional<Boolean> funded(UUID bountyId) { return java.util.Optional.empty(); }
+
     Result fund(UUID bountyId, UUID creatorId, BigDecimal amount, Map<String, String> metadata);
     Result payout(UUID bountyId, UUID claimantId, BigDecimal amount, Map<String, String> metadata);
     Result refund(UUID bountyId, UUID creatorId, BigDecimal amount, Map<String, String> metadata);

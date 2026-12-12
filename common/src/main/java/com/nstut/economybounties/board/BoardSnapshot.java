@@ -9,8 +9,15 @@ public record BoardSnapshot(
         List<BountyEntry> generated,
         List<BountyEntry> posted,
         String notice,
-        List<OrderEntry> orders
+        List<OrderEntry> orders,
+        java.util.UUID session, boolean opening, int page, int pages,
+        String submission, boolean accepted, int jobs, int posts, int available
 ) {
+    public BoardSnapshot(List<PoolEntry> pools, List<BountyEntry> generated,
+                         List<BountyEntry> posted, String notice, List<OrderEntry> orders) {
+        this(pools, generated, posted, notice, orders, null, false, 0, 1, "", false, 0, 0, 0);
+    }
+
     public BoardSnapshot {
         pools = List.copyOf(pools == null ? List.of() : pools);
         generated = List.copyOf(generated == null ? List.of() : generated);

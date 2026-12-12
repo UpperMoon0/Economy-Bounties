@@ -20,16 +20,37 @@ public final class BountyObjectiveEvents {
     public static synchronized void register() {
         if (registered) return;
         registered = true;
+        PlayerEvent.PLAYER_JOIN.register(BountyDeliveryService::recover);
+        // Resolve cancellable hooks only after the underlying world mutation.
+        var confirmations = new java.util.ArrayDeque<Runnable>();
+        dev.architectury.event.events.common.LifecycleEvent.SERVER_STOPPED.register(server -> confirmations.clear());
+        TickEvent.SERVER_POST.register(server -> {
+            int pending = confirmations.size();
+            while (pending-- > 0) confirmations.remove().run();
+            EconomyBountiesRuntime.maintain();
+        });
         EntityEvent.LIVING_DEATH.register((entity, source) -> {
             if (source.getEntity() instanceof ServerPlayer player) {
                 String target = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-                EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(), BuiltinObjectiveTypes.KILL_ENTITY, target, 1, Map.of()));
+                // Zero health alone is observable inside a cancelled death hook.
+                // Give vanilla a full tick to begin death or remove the victim.
+                confirmations.add(() -> confirmations.add(() -> {
+                    if (entity.deathTime > 0 || entity.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.KILLED)
+                        EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(),
+                                BuiltinObjectiveTypes.KILL_ENTITY, target, 1, Map.of()));
+                }));
             }
             return EventResult.pass();
         });
         BlockEvent.BREAK.register((level, pos, state, player, xp) -> {
+            if (!(player instanceof ServerPlayer)) return EventResult.pass();
             String target = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(), BuiltinObjectiveTypes.MINE_BLOCK, target, 1, Map.of()));
+            var position = pos.immutable();
+            confirmations.add(() -> {
+                if (level.hasChunkAt(position) && level.getBlockState(position).getBlock() != state.getBlock())
+                    EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(),
+                            BuiltinObjectiveTypes.MINE_BLOCK, target, 1, Map.of()));
+            });
             return EventResult.pass();
         });
         PlayerEvent.CRAFT_ITEM.register((player, stack, inventory) -> {
@@ -42,11 +63,5 @@ public final class BountyObjectiveEvents {
         PlayerEvent.CHANGE_DIMENSION.register((player, oldLevel, newLevel) ->
                 EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(), BuiltinObjectiveTypes.VISIT_LOCATION,
                         newLevel.location().toString(), 1, Map.of("kind", "dimension"))));
-        TickEvent.PLAYER_POST.register(player -> {
-            if (player instanceof ServerPlayer serverPlayer && serverPlayer.tickCount % 20 == 0) {
-                EconomyBountiesRuntime.recordProgress(new ProgressEvent(serverPlayer.getUUID(), BuiltinObjectiveTypes.VISIT_LOCATION,
-                        serverPlayer.level().dimension().location().toString(), 1, Map.of("kind", "dimension")));
-            }
-        });
     }
 }

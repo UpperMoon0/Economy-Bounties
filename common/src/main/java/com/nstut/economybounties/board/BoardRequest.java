@@ -12,12 +12,22 @@ public record BoardRequest(
         String objectiveType,
         String objectiveTarget,
         int objectiveIndex,
-        CreateDraft create
+        CreateDraft create, java.util.UUID session, int page
 ) {
+    public BoardRequest(Action action, String id, String source, String pool, String type, String target,
+                        int index, CreateDraft draft) {
+        this(action, id, source, pool, type, target, index, draft, null, 0);
+    }
+
+    public BoardRequest forSession(java.util.UUID session, int page) {
+        return new BoardRequest(action, bountyId, bountySource, poolId, objectiveType,
+                objectiveTarget, objectiveIndex, create, session, Math.max(0, page));
+    }
+
     public static final int MAX_IDENTIFIER_CHARS = 128;
-    public static final int MAX_TITLE_CHARS = 128;
+    public static final int MAX_TITLE_CHARS = 96;
     public static final int MAX_DESCRIPTION_CHARS = 512;
-    public static final int MAX_REWARD_CHARS = 64;
+    public static final int MAX_REWARD_CHARS = 13;
     public static final int MAX_OBJECTIVES = 16;
     public static final int MAX_AUDIENCE_ENTRIES = 128;
     public static final int MAX_AUDIENCE_VALUE_CHARS = 128;
@@ -99,6 +109,41 @@ public record BoardRequest(
         }
     }
 
+    public static java.math.BigDecimal rewardValue(String raw) {
+        if (raw == null || !raw.matches("[0-9]{1,10}([.][0-9]{1,2})?"))
+            throw new IllegalArgumentException("Use a decimal reward with at most two cents digits");
+        var value = new java.math.BigDecimal(raw);
+        if (value.signum() <= 0 || value.compareTo(new java.math.BigDecimal("1000000000")) > 0)
+            throw new IllegalArgumentException("Reward must be between 0.01 and 1000000000");
+        return value;
+    }
+
+    public static void validate(CreateDraft draft) {
+        if (draft == null || draft.title().isBlank()) throw new IllegalArgumentException("Enter a job title");
+        rewardValue(draft.reward());
+        if (draft.lifetimeMinutes() < 1 || draft.lifetimeMinutes() > 43200)
+            throw new IllegalArgumentException("Lifetime must be 1..43200 minutes");
+        if (draft.objectives().isEmpty()) throw new IllegalArgumentException("Add an objective");
+        for (var objective : draft.objectives()) {
+            com.nstut.economybounties.api.NamespacedId.parse(objective.type());
+            com.nstut.economybounties.api.NamespacedId.parse(objective.target());
+            if (objective.amount() < 1) throw new IllegalArgumentException("Quantity must be positive");
+            if (objective.type().equals("economy_bounties:deliver_fluid") && objective.amount() % 1000 != 0)
+                throw new IllegalArgumentException("Enter whole buckets in mB (1000 per bucket)");
+        }
+        if (!draft.icon().isBlank()) com.nstut.economybounties.api.NamespacedId.parse(draft.icon());
+        var audience = draft.audience();
+        if (audience.minLevel() < 0 || audience.maxLevel() < audience.minLevel())
+            throw new IllegalArgumentException("Invalid level range");
+        if (!audience.progressionGroup().isBlank())
+            com.nstut.economybounties.api.NamespacedId.parse(audience.progressionGroup());
+        else if (audience.minLevel() != 0 || audience.maxLevel() != Integer.MAX_VALUE)
+            throw new IllegalArgumentException("Choose a progression group for level restrictions");
+        if (!audience.publicAccess() && audience.allowedPlayers().isEmpty()
+                && audience.allowedGroups().isEmpty() && audience.progressionGroup().isBlank())
+            throw new IllegalArgumentException("Choose who can accept this job");
+    }
+
     public static BoardRequest refresh() {
         return new BoardRequest(Action.REFRESH, "", "", "", "", "", -1, null);
     }
@@ -120,7 +165,12 @@ public record BoardRequest(
     }
 
     public static BoardRequest create(CreateDraft draft) {
-        return new BoardRequest(Action.CREATE_POSTED, "", "", "", "", "", -1, draft);
+        return create(draft, java.util.UUID.randomUUID());
+    }
+
+    public static BoardRequest create(CreateDraft draft, java.util.UUID submission) {
+        validate(draft);
+        return new BoardRequest(Action.CREATE_POSTED, submission.toString(), "", "", "", "", -1, draft);
     }
 
     private static String bounded(String value, String label, int maxChars) {

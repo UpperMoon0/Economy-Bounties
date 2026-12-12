@@ -27,6 +27,7 @@ final class BountyInstanceState {
     private final List<ObjectiveState> objectives;
     private final long deterministicSeed;
     private BountyStatus status;
+    private Instant settledAt;
     private String payoutTransactionId;
 
     BountyInstanceState(
@@ -71,9 +72,11 @@ final class BountyInstanceState {
         List<ObjectiveState> objectives = view.objectives().stream()
                 .map(v -> new ObjectiveState(v.definition(), v.requiredAmount(), v.progress()))
                 .toList();
-        return new BountyInstanceState(view.instanceId(), view.playerId(), view.definition(), view.offeredAt(),
+        var instance = new BountyInstanceState(view.instanceId(), view.playerId(), view.definition(), view.offeredAt(),
                 view.expiresAt(), view.rewardAmount(), objectives, view.status(), view.deterministicSeed(),
                 view.payoutTransactionId());
+        instance.settledAt = view.settledAt();
+        return instance;
     }
 
     UUID instanceId() { return instanceId; }
@@ -85,6 +88,7 @@ final class BountyInstanceState {
     boolean expire(Instant now) {
         if ((status == BountyStatus.OFFERED || status == BountyStatus.ACTIVE) && !now.isBefore(expiresAt)) {
             status = BountyStatus.EXPIRED;
+            settledAt = expiresAt;
             return true;
         }
         return false;
@@ -101,6 +105,7 @@ final class BountyInstanceState {
         expire(now);
         if (status != BountyStatus.OFFERED && status != BountyStatus.ACTIVE) return false;
         status = BountyStatus.CANCELLED;
+        settledAt = now;
         return true;
     }
 
@@ -124,17 +129,18 @@ final class BountyInstanceState {
         return changed;
     }
 
-    void markClaimed(String transactionId) {
+    void markClaimed(String transactionId, Instant now) {
         if (status != BountyStatus.COMPLETED) {
             throw new IllegalStateException("Only completed bounties can be claimed");
         }
         status = BountyStatus.CLAIMED;
+        settledAt = now;
         payoutTransactionId = transactionId == null ? "" : transactionId;
     }
 
     BountyView view() {
         return new BountyView(instanceId, playerId, definition, offeredAt, expiresAt, rewardAmount,
-                objectives.stream().map(ObjectiveState::view).toList(), status, deterministicSeed, payoutTransactionId);
+                objectives.stream().map(ObjectiveState::view).toList(), status, deterministicSeed, payoutTransactionId, settledAt);
     }
 
     static final class ObjectiveState {

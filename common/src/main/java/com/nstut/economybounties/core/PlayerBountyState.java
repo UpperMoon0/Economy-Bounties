@@ -53,11 +53,11 @@ final class PlayerBountyState {
         recent.remove(definitionId);
         recent.addFirst(definitionId);
         while (recent.size() > historyLimit) recent.removeLast();
-        cooldowns.put(definitionId, cooldownUntil);
+        if (cooldownUntil != null) cooldowns.put(definitionId, cooldownUntil);
     }
 
     boolean expireAll(Instant now) {
-        boolean changed = false;
+        boolean changed = cooldowns.values().removeIf(until -> !now.isBefore(until));
         for (BountyInstanceState state : instances.values()) changed |= state.expire(now);
         return changed;
     }

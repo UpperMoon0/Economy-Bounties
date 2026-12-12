@@ -1,6 +1,7 @@
 package com.nstut.economybounties.client;
 
 import com.nstut.economybounties.board.BoardRequest;
+import com.nstut.economybounties.board.BoardCodec;
 import com.nstut.economybounties.board.BoardBrowserLayout;
 import com.nstut.economybounties.board.BoardScreenKeyPolicy;
 import com.nstut.economybounties.board.BoardSnapshot;
@@ -34,8 +35,9 @@ public final class BountyBoardClient {
 
     public static void receive(BoardSnapshot snapshot) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof BountyBoardScreen board) board.apply(snapshot);
-        else minecraft.setScreen(new BountyBoardScreen(snapshot));
+        if (snapshot.opening()) minecraft.setScreen(new BountyBoardScreen(snapshot));
+        else if (minecraft.screen instanceof BountyBoardScreen board
+                && board.session.equals(snapshot.session())) board.apply(snapshot);
     }
 
     private static final class BountyBoardScreen extends UiScreen {
@@ -134,6 +136,16 @@ public final class BountyBoardClient {
             return visiblePosted.get().stream()
                     .map(b -> new BountyRow(b, b.id().equals(selected))).toList();
         });
+        private final java.util.UUID session;
+        private java.util.UUID submission;
+        private BoardRequest.CreateDraft lastDraft;
+        private final Signal<Boolean> posting = Signals.of(false);
+        private int sentAt;
+        private int page;
+        private int pages;
+        private final Signal<String> pageLabel = Signals.of("");
+        private final Signal<Long> clock = Signals.of(Instant.now().getEpochSecond());
+        private final Signal<Integer> jobCount = Signals.of(0), postCount = Signals.of(0), offerCount = Signals.of(0);
         private final Signal<String> notice = Signals.of("");
 
         private final Signal<String> title = Signals.of("");
@@ -153,7 +165,17 @@ public final class BountyBoardClient {
 
         private BountyBoardScreen(BoardSnapshot snapshot) {
             super(Component.literal("Bounty Board"));
+            session = snapshot.session();
             apply(snapshot);
+        }
+
+        private void send(BoardRequest request) {
+            BountyNetwork.sendRequest(request.forSession(session, page));
+        }
+
+        private void turn(int direction) {
+            page = Math.max(0, Math.min(pages - 1, page + direction));
+            send(BoardRequest.refresh());
         }
 
         private void apply(BoardSnapshot snapshot) {
@@ -161,9 +183,24 @@ public final class BountyBoardClient {
             Signals.batch(() -> {
                 pools.set(snapshot.pools());
                 orders.set(snapshot.orders() == null ? List.of() : snapshot.orders());
-                generated.set(snapshot.generated());
+                generated.set(java.util.stream.Stream.concat(snapshot.generated().stream(),
+                        snapshot.posted().stream().filter(BoardCodec::myPostedJob)).toList());
+                page = snapshot.page();
+                pages = snapshot.pages();
+                pageLabel.set((page + 1) + "/" + pages);
+                jobCount.set(snapshot.jobs());
+                postCount.set(snapshot.posts());
+                offerCount.set(snapshot.available());
+                if (submission != null && submission.toString().equals(snapshot.submission())) {
+                    posting.set(false);
+                    if (snapshot.accepted()) {
+                        submission = null;
+                        lastDraft = null;
+                        tab.set("Posted");
+                    }
+                }
                 posted.set(snapshot.posted());
-                notice.set(snapshot.notice());
+                if (!snapshot.notice().isBlank()) notice.set(snapshot.notice());
             });
         }
 
@@ -180,9 +217,9 @@ public final class BountyBoardClient {
         // VirtualGrid row. Without a height on the switcher *and* its browser
         // row, the outer card stays tall while all content stops halfway down.
         // Allocate only the actual compact header, not an invisible notice row.
-        private int contentHeight() { return Math.max(70, mainHeight() - 24); }
-        private int orderBrowserHeight() { return Math.max(50, contentHeight() - 56); }
-        private int bountyBrowserHeight() { return Math.max(50, contentHeight() - 29); }
+        private int contentHeight() { return Math.max(70, mainHeight() - 44); }
+        private int orderBrowserHeight() { return Math.max(50, contentHeight() - (mainWidth() < 340 ? 84 : 56)); }
+        private int bountyBrowserHeight() { return Math.max(50, contentHeight() - (mainWidth() < 340 ? 57 : 29)); }
 
         /**
          * UiScreen has no inventory menu, so it does not close on the inventory
@@ -233,10 +270,16 @@ public final class BountyBoardClient {
                                         () -> Ui.heading(heading)));
                             }),
                             Ui.spacer(),
-                            Ui.text(notice).nowrap().ellipsis(true)
-                                    .width(contentWidth > 330 ? Math.min(170, contentWidth - 280) : 0),
-                            Ui.button("Refresh", () -> BountyNetwork.sendRequest(BoardRequest.refresh())).small()
+                            Ui.button("Refresh", () -> send(BoardRequest.refresh())).small()
                     ).gap(4).height(18),
+                    centeredRow(Ui.component(() -> {
+                                String message = notice.get();
+                                return List.of(Ui.node("notice", message, () ->
+                                        Ui.text(message).nowrap().ellipsis(true).tooltip(message)));
+                            }).flex(),
+                            Ui.button("<", () -> turn(-1)).small(),
+                            Ui.text(pageLabel), Ui.button(">", () -> turn(1)).small()
+                    ).gap(3).height(16),
                     Ui.switcher(tab)
                             .when("Orders", this::ordersPanel)
                             .when("Generated", this::generatedPanel)
@@ -265,8 +308,8 @@ public final class BountyBoardClient {
 
         private UIComponent sidebarOverview() {
             return Ui.component(() -> {
-                long available = orders.get().stream().filter(BoardSnapshot.OrderEntry::canAccept).count();
-                int jobs = generated.get().size(), community = posted.get().size();
+                long available = offerCount.get();
+                int jobs = jobCount.get(), community = postCount.get();
                 return List.of(Ui.node("sidebar-overview",
                         available + ":" + jobs + ":" + community,
                         () -> Ui.card(Ui.column(
@@ -327,7 +370,7 @@ public final class BountyBoardClient {
         }
 
         private static double bountyProgress(BoardSnapshot.BountyEntry b) {
-            long need = 0, made = 0;
+            double need = 0, made = 0;
             for (BoardSnapshot.ObjectiveEntry objective : b.objectives()) {
                 need += objective.targetAmount();
                 made += Math.min(objective.targetAmount(), objective.progress());
@@ -362,6 +405,21 @@ public final class BountyBoardClient {
                         () -> orderBrowser(mode, panelHeight)));
             }).height(panelHeight).fillWidth();
 
+            if (mainWidth() < 340) {
+                int half = (mainWidth() - 6) / 2;
+                return Ui.column(
+                        centeredRow(Ui.textField(orderSearch).placeholder("Search").flex(), viewToggle(orderView)).gap(3).height(24),
+                        centeredRow(Ui.select(orderScope).option("All", "All").option("Personal", "Personal")
+                                .option("Global", "Global").width(half),
+                                Ui.select(orderType).option("All types", "All").option("Normal","Normal")
+                                .option("Special","Special").width(half)).gap(3).height(24),
+                        centeredRow(Ui.select(orderStatus).option("All","All").option("Ready","Ready")
+                                .option("Available","Available").option("Taken","Taken")
+                                .option("Restocking","Restocking").width(half),
+                                Ui.select(orderSort).option("Ready first","Ready").option("Reward","Reward")
+                                .option("Soonest","Time").option("Item","Item").width(half)).gap(3).height(24),
+                        body).gap(4).height(contentHeight());
+            }
             return Ui.column(
                     centeredRow(
                             Ui.textField(orderSearch).placeholder("Search item or order...")
@@ -443,7 +501,7 @@ public final class BountyBoardClient {
                             Ui.text(o.inInventory() + "/" + o.quantity())
                                     .nowrap().ellipsis(true)).gap(2),
                     Ui.progress(Signals.of(ratio)).height(5),
-                    Ui.text(shortOrderTime(o)).nowrap().ellipsis(true)
+                    Ui.text(Signals.computed(() -> { clock.get(); return shortOrderTime(o); })).nowrap().ellipsis(true)
             ).gap(2)).padding(3).selected(row.selected()).elevated(false)
                     .onClick(() -> selectedOrderKey.set(orderKey(o)));
         }
@@ -477,7 +535,7 @@ public final class BountyBoardClient {
                 case "TAKEN" -> "Accepted";
                 case "CLAIMED" -> "Taken";
                 case "RESTOCKING" -> "Restocking";
-                default -> "Available";
+                default -> status.startsWith("LEVEL ") ? status : "Available";
             };
         }
 
@@ -528,7 +586,7 @@ public final class BountyBoardClient {
             content.add(Ui.divider());
             content.add(centeredRow(Ui.icon("$", 0x5BE0BC),
                     Ui.heading("$" + order.reward()), Ui.spacer()).gap(4));
-            content.add(Ui.text("Offer: " + shortOrderTime(order)));
+            content.add(Ui.text(Signals.computed(() -> { clock.get(); return orderTime(order); })));
             if (order.canAccept()) content.add(Ui.text(switch (order.timer()) {
                 case "ACCEPT" -> "Delivery clock begins on acceptance";
                 case "OFFER" -> "Rush deadline already active";
@@ -538,14 +596,14 @@ public final class BountyBoardClient {
             List<UIComponent> actions = new ArrayList<>();
             if (order.canAccept()) {
                 if (isReady(order)) actions.add(Ui.button("Deliver", () ->
-                        BountyNetwork.sendRequest(BoardRequest.order(
+                        send(BoardRequest.order(
                                 BoardRequest.Action.FULFILL_ORDER, order.board(), order.slot(),
                                 order.offerId()))).success().small());
-                actions.add(Ui.button("Accept", () -> BountyNetwork.sendRequest(BoardRequest.order(
+                actions.add(Ui.button("Accept", () -> send(BoardRequest.order(
                         BoardRequest.Action.ACCEPT_ORDER, order.board(), order.slot(), order.offerId())))
                         .primary().small());
                 if (order.canDiscard()) actions.add(Ui.button("Discard", () ->
-                        BountyNetwork.sendRequest(BoardRequest.order(
+                        send(BoardRequest.order(
                                 BoardRequest.Action.DISCARD_ORDER, order.board(), order.slot(),
                                 order.offerId()))).ghost().small());
             } else if ("TAKEN".equals(order.status())) {
@@ -565,7 +623,8 @@ public final class BountyBoardClient {
 
         private static String readableItem(String id) {
             if (id == null || id.isBlank()) return "items";
-            String value = id.substring(id.indexOf(':') + 1).replace('_', ' ');
+            String value = id.substring(id.indexOf(':') + 1).replace('_', ' ').trim();
+            if (value.isEmpty()) return id;
             return Character.toUpperCase(value.charAt(0)) + value.substring(1);
         }
 
@@ -602,8 +661,13 @@ public final class BountyBoardClient {
             super.tick();
             // A bounded server refresh keeps time windows and restocks current
             // without a per-frame packet or a client-side claim decision.
+            clock.set(Instant.now().getEpochSecond());
+            if (posting.get() && refreshTicks - sentAt > 200) {
+                posting.set(false);
+                notice.set("No reply. Retry the same draft to check payment.");
+            }
             if (++refreshTicks % 400 == 0) {
-                BountyNetwork.sendRequest(BoardRequest.refresh());
+                send(BoardRequest.refresh());
             }
         }
 
@@ -638,6 +702,13 @@ public final class BountyBoardClient {
                     : Ui.select(status).option("All", "All").option("Active", "Active")
                             .option("Claimable", "Claimable").option("Completed", "Completed")
                             .option("Expired", "Expired").width(75);
+            if (mainWidth() < 340) {
+                return Ui.column(centeredRow(Ui.textField(search).placeholder("Search").flex(), viewToggle(view))
+                                .gap(3).height(24),
+                        centeredRow(statusFilter, Ui.select(sort).option("Expiry", "Expiry")
+                                .option("Reward","Reward").option("Progress","Progress").flex()).gap(3).height(24)
+                ).gap(4).height(52);
+            }
             return centeredRow(
                     Ui.textField(search).placeholder(postedTab
                             ? "Search player bounties..." : "Search accepted jobs...")
@@ -705,7 +776,7 @@ public final class BountyBoardClient {
             BoardSnapshot.BountyEntry b = row.bounty();
             return Ui.card(Ui.column(
                     centeredRow(OrderItemIcons.icon(bountyIcon(b)),
-                            Ui.text(readableItem(b.title())).nowrap().ellipsis(true).flex()).gap(4),
+                            Ui.text(b.title()).nowrap().ellipsis(true).flex()).gap(4),
                     Ui.heading("$" + b.reward()).nowrap().ellipsis(true),
                     centeredRow(
                             Ui.text(b.status()).nowrap().ellipsis(true),
@@ -713,7 +784,7 @@ public final class BountyBoardClient {
                             Ui.text(b.ownedByPlayer() ? "Mine" : " ").nowrap()
                     ).gap(2),
                     Ui.progress(Signals.of(bountyProgress(b))).height(6),
-                    Ui.text("Due " + countdown(b.expiresAtEpochSecond()))
+                    Ui.text(Signals.computed(() -> { clock.get(); return "Due " + countdown(b.expiresAtEpochSecond()); }))
                             .nowrap().ellipsis(true)
             ).gap(3)).padding(4).elevated(false).selected(row.selected())
                     .onClick(() -> selectBounty(b));
@@ -724,7 +795,7 @@ public final class BountyBoardClient {
             return Ui.card(centeredRow(
                     OrderItemIcons.icon(bountyIcon(b)),
                     Ui.column(
-                            Ui.text(readableItem(b.title())).nowrap().ellipsis(true),
+                            Ui.text(b.title()).nowrap().ellipsis(true),
                             Ui.text("$" + b.reward() + "  " + b.status())
                                     .nowrap().ellipsis(true)
                     ).gap(4).flex()
@@ -733,7 +804,7 @@ public final class BountyBoardClient {
         }
 
         private void selectBounty(BoardSnapshot.BountyEntry bounty) {
-            if ("posted".equals(bounty.source())) postedSelection.set(bounty.id());
+            if ("Posted".equals(tab.get())) postedSelection.set(bounty.id());
             else contractSelection.set(bounty.id());
         }
 
@@ -742,7 +813,7 @@ public final class BountyBoardClient {
             content.add(centeredRow(
                     OrderItemIcons.icon(bountyIcon(bounty)).size(25),
                     Ui.column(
-                            Ui.heading(readableItem(bounty.title())).nowrap().ellipsis(true),
+                            Ui.heading(bounty.title()).nowrap().ellipsis(true),
                             Ui.text(bounty.source().equals("posted")
                                     ? "Player-funded" : "System order").nowrap()
                     ).gap(3).flex()
@@ -770,10 +841,12 @@ public final class BountyBoardClient {
                         objective.type().contains("kill_entity")
                                 ? Ui.icon("☠", 0xE0B3A0)
                                 : OrderItemIcons.icon(objective.target()),
-                        Ui.text(readableItem(objective.target()) + " "
-                                + objective.progress() + "/" + objective.targetAmount())
-                                .nowrap().ellipsis(true).flex()
+                        Ui.text(objectiveLabel(objective.type()) + " " + readableItem(objective.target()) + " "
+                                + objective.progress() + "/" + objective.targetAmount()).flex()
                 ).gap(5));
+                if (objective.type().endsWith(":deliver_fluid"))
+                    pieces.add(Ui.text("Bring " + objective.targetAmount() / 1000
+                            + " full buckets. Empty buckets are returned."));
                 double ratio = objective.targetAmount() <= 0 ? 0
                         : Math.max(0, Math.min(1, objective.progress() /
                                 (double) objective.targetAmount()));
@@ -789,7 +862,7 @@ public final class BountyBoardClient {
             content.add(centeredRow(
                     Ui.icon("$", 0x5BE0BC), Ui.heading("$" + bounty.reward()),
                     Ui.spacer(), Ui.icon(new ItemStack(Items.CLOCK)).size(16),
-                    Ui.text(countdown(bounty.expiresAtEpochSecond())).nowrap().ellipsis(true)
+                    Ui.text(Signals.computed(() -> { clock.get(); return countdown(bounty.expiresAtEpochSecond()); })).nowrap().ellipsis(true)
             ).gap(4));
             List<UIComponent> actions = new ArrayList<>();
             if (bounty.objectives().size() == 1 && bounty.objectives().get(0).deliverable()) {
@@ -814,7 +887,7 @@ public final class BountyBoardClient {
         }
 
         private void deliverObjective(BoardSnapshot.BountyEntry b, BoardSnapshot.ObjectiveEntry objective) {
-            BountyNetwork.sendRequest(BoardRequest.deliver(b.source(), b.id(),
+            send(BoardRequest.deliver(b.source(), b.id(),
                     objective.index(), objective.type(), objective.target()));
         }
 
@@ -829,15 +902,15 @@ public final class BountyBoardClient {
             else if (cancel) action = postedSource ? BoardRequest.Action.CANCEL_POSTED : BoardRequest.Action.CANCEL_GENERATED;
             else if (claim) action = postedSource ? BoardRequest.Action.CLAIM_POSTED : BoardRequest.Action.CLAIM_GENERATED;
             else return;
-            BountyNetwork.sendRequest(BoardRequest.bounty(action, bounty.id()));
+            send(BoardRequest.bounty(action, bounty.id()));
         }
 
         /** The whole builder scrolls; there is no fixed-height objective-list hole. */
         private UIComponent createPanel() {
             int panelHeight = contentHeight();
             int availableWidth = Math.max(145, mainWidth() - 8);
-            int editorWidth = Math.max(94, (availableWidth * 55) / 100);
-            int previewWidth = Math.max(90, availableWidth - editorWidth - 6);
+            int editorWidth = BoardBrowserLayout.editorWidth(availableWidth);
+            int previewWidth = availableWidth < 335 ? availableWidth : availableWidth - editorWidth - 6;
             int inputWidth = Math.max(74, editorWidth - 22);
             List<UIComponent> editor = new ArrayList<>();
             editor.add(centeredRow(Ui.icon(new ItemStack(Items.WRITABLE_BOOK)).size(20),
@@ -908,7 +981,7 @@ public final class BountyBoardClient {
                 return List.of(Ui.node("create-preview", key.toString(),
                         () -> createPreview(panelHeight)));
             }).height(panelHeight).width(previewWidth);
-            return availableWidth >= 215
+            return availableWidth >= 335
                     ? centeredRow(formPanel, preview).gap(6).height(panelHeight)
                     : Ui.scroll(Ui.column(formPanel.height(170), preview.height(150)).gap(5))
                             .height(panelHeight);
@@ -919,7 +992,7 @@ public final class BountyBoardClient {
             return Ui.card(Ui.column(
                     centeredRow(Ui.icon(sprite).size(16),
                             Ui.text(label).nowrap().ellipsis(true)).gap(3),
-                    Ui.textField(field).numeric().width(width)
+                    Ui.textField(field).maxLength(BoardRequest.MAX_REWARD_CHARS).numeric().width(width)
             ).gap(4)).padding(4);
         }
 
@@ -953,7 +1026,7 @@ public final class BountyBoardClient {
                                     .width(Math.max(75, width - 31))
                     ).gap(4),
                     Ui.switcher(customIconEditor)
-                            .when(true, () -> Ui.textField(icon)
+                            .when(true, () -> Ui.textField(icon).maxLength(BoardRequest.MAX_IDENTIFIER_CHARS)
                                     .placeholder("minecraft:item_name").width(width))
                             .when(false, () -> Ui.spacer().height(1))
             ).gap(3);
@@ -1018,8 +1091,10 @@ public final class BountyBoardClient {
                             Ui.spacer(),
                             Ui.button("Check", this::validateCreateDraft).small()
                                     .tooltip("Check required fields"),
-                            Ui.button("Post", this::submitCreate).primary().small()
-                                    .tooltip("Post and fund this bounty")
+                            Ui.switcher(posting)
+                                    .when(true, () -> Ui.text("Waiting..."))
+                                    .when(false, () -> Ui.button("Post", this::submitCreate).primary().small()
+                                            .tooltip("Post and fund this bounty"))
                     ).gap(4).justify(Justification.END)
             ).gap(4)).padding(4).height(height);
         }
@@ -1036,7 +1111,7 @@ public final class BountyBoardClient {
             if (type == null) return "Objective";
             return switch (type.substring(type.indexOf(':') + 1)) {
                 case "deliver_item" -> "Deliver items";
-                case "deliver_fluid" -> "Deliver fluid";
+                case "deliver_fluid" -> "Fluid mB (1000/bucket)";
                 case "kill_entity" -> "Defeat mobs";
                 case "craft_item" -> "Craft items";
                 case "mine_block" -> "Mine blocks";
@@ -1086,7 +1161,8 @@ public final class BountyBoardClient {
 
         private UIComponent verticalField(String label, Signal<String> value, int width) {
             return Ui.column(Ui.text(label).nowrap().ellipsis(true),
-                    Ui.textField(value).width(width)).gap(3);
+                    Ui.textField(value).maxLength(value == progressionGroup ? BoardRequest.MAX_IDENTIFIER_CHARS
+                            : value == minLevel || value == maxLevel ? 10 : 16384).width(width)).gap(3);
         }
 
         /**
@@ -1094,7 +1170,7 @@ public final class BountyBoardClient {
          * ordinary gameplay; Custom ID remains available for modded assets.
          */
         private UIComponent objectiveRow(ObjectiveForm form) {
-            int editorWidth = Math.max(94, (Math.max(145, mainWidth() - 8) * 55) / 100);
+            int editorWidth = BoardBrowserLayout.editorWidth(Math.max(145, mainWidth() - 8));
             int rowWidth = Math.max(80, editorWidth - 32);
             return Ui.card(Ui.column(
                     centeredRow(
@@ -1107,7 +1183,7 @@ public final class BountyBoardClient {
                                                         .ellipsis(true).flex()
                                         ).gap(4)));
                             }).flex(),
-                            Ui.textField(form.amount).numeric().placeholder("#")
+                            Ui.textField(form.amount).maxLength(19).numeric().placeholder("#")
                                     .width(36).tooltip("Required quantity"),
                             Ui.button("x", () -> removeObjectiveForm(form)).danger().small()
                                     .tooltip("Remove this objective")
@@ -1128,6 +1204,7 @@ public final class BountyBoardClient {
                                             Ui.icon(new ItemStack(Items.COMPASS)))
                                     .onChange(type -> {
                                         form.target.set(defaultObjectiveTarget(type));
+                                        form.amount.set(type.endsWith(":deliver_fluid") ? "1000" : "1");
                                         form.quickPick.set("");
                                     }).width(Math.max(88, rowWidth - 30)),
                             Ui.button("ID", () -> form.customTarget.set(!form.customTarget.get()))
@@ -1143,7 +1220,7 @@ public final class BountyBoardClient {
                             Ui.component(() -> {
                                 String type = form.type.get();
                                 boolean held = type.endsWith(":deliver_item")
-                                        || type.endsWith(":craft_item") || type.endsWith(":mine_block");
+                                        || type.endsWith(":craft_item");
                                 return List.of(Ui.node("held-selector", type, () ->
                                         held ? Ui.button("Held", () ->
                                                 useHeldItem(form.target, form.quickPick))
@@ -1154,7 +1231,7 @@ public final class BountyBoardClient {
                     Ui.component(() -> {
                         boolean custom = form.customTarget.get();
                         return List.of(Ui.node("custom-target", String.valueOf(custom),
-                                () -> custom ? Ui.textField(form.target)
+                                () -> custom ? Ui.textField(form.target).maxLength(BoardRequest.MAX_IDENTIFIER_CHARS)
                                         .placeholder("mod:item_id").width(rowWidth)
                                         .tooltip("Advanced registry ID for this objective")
                                         : Ui.spacer().height(1)));
@@ -1234,20 +1311,13 @@ public final class BountyBoardClient {
         }
 
         private boolean validateDraftFields() {
-            if (title.get().isBlank()) { notice.set("Enter a job title"); return false; }
-            if (moneyValue(reward.get()).signum() <= 0) {
-                notice.set("Reward must be greater than zero"); return false;
+            try {
+                BoardCodec.encodeRequest(BoardRequest.create(draft()).forSession(session, page));
+                return true;
+            } catch (IllegalArgumentException error) {
+                notice.set(error.getMessage());
+                return false;
             }
-            if (parseLong(lifetime.get(), 0) <= 0) {
-                notice.set("Lifetime must be at least one minute"); return false;
-            }
-            for (ObjectiveForm objective : objectiveForms.get()) {
-                if (objective.type.get().isBlank() || objective.target.get().isBlank()
-                        || parseLong(objective.amount.get(), 0) <= 0) {
-                    notice.set("Each task needs a target and quantity"); return false;
-                }
-            }
-            return true;
         }
 
         private void addObjectiveForm() {
@@ -1281,22 +1351,39 @@ public final class BountyBoardClient {
         }
 
         private UIComponent field(String label, Signal<String> value, int width) {
-            return centeredRow(Ui.text(label + ':'), Ui.textField(value).width(width)).gap(5);
+            return centeredRow(Ui.text(label + ':'), Ui.textField(value).maxLength(value == progressionGroup ? BoardRequest.MAX_IDENTIFIER_CHARS
+                            : value == minLevel || value == maxLevel ? 10 : 16384).width(width)).gap(5);
         }
 
-        private void submitCreate() {
-            if (!validateDraftFields()) return;
+        private BoardRequest.CreateDraft draft() {
             List<BoardRequest.ObjectiveDraft> objectives = new ArrayList<>();
             for (ObjectiveForm form : objectiveForms.get()) {
                 addObjective(objectives, form.type.get(), form.target.get(), form.amount.get());
             }
             BoardRequest.AudienceDraft audience = new BoardRequest.AudienceDraft(
                     publicAccess.get(), split(allowedPlayers.get()), split(allowedGroups.get()), split(deniedPlayers.get()),
-                    progressionGroup.get(), parseInt(minLevel.get(), 0), parseInt(maxLevel.get(), Integer.MAX_VALUE));
-            BoardRequest.CreateDraft draft = new BoardRequest.CreateDraft(
+                    progressionGroup.get(), parseInt(minLevel.get(), -1), parseInt(maxLevel.get(), -1));
+            return new BoardRequest.CreateDraft(
                     title.get(), description.get(), icon.get(), reward.get(), parseLong(lifetime.get(), 0), objectives, audience);
-            BountyNetwork.sendRequest(BoardRequest.create(draft));
-            tab.set("Posted");
+        }
+
+        private void submitCreate() {
+            if (posting.get() || !validateDraftFields()) return;
+            BoardRequest.CreateDraft next = draft();
+            if (!next.equals(lastDraft)) {
+                submission = java.util.UUID.randomUUID();
+                lastDraft = next;
+            }
+            try {
+                var request = BoardRequest.create(next, submission);
+                BoardCodec.encodeRequest(request.forSession(session, page));
+                send(request);
+                posting.set(true);
+                sentAt = refreshTicks;
+                notice.set("Checking funds...");
+            } catch (IllegalArgumentException error) {
+                notice.set(error.getMessage());
+            }
         }
 
         private static void addObjective(List<BoardRequest.ObjectiveDraft> output, String type, String target, String amount) {
@@ -1323,8 +1410,8 @@ public final class BountyBoardClient {
             private final Signal<String> type;
             private final Signal<String> target;
             private final Signal<String> amount;
-        private final Signal<String> quickPick = Signals.of("");
-        private final Signal<Boolean> customTarget = Signals.of(false);
+            private final Signal<String> quickPick = Signals.of("");
+            private final Signal<Boolean> customTarget = Signals.of(false);
 
             private ObjectiveForm(String type, String target, String amount) {
                 this.type = Signals.of(type);

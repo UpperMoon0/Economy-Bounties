@@ -39,17 +39,21 @@ public record BountyAudience(
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(provider, "provider");
         if (deniedPlayers.contains(playerId)) return false;
+        // Old worlds may contain levels with no progression group. Keep them
+        // readable for refunds without silently granting unrestricted access.
+        if (progressionGroup.isEmpty() && (minLevel != 0 || maxLevel != Integer.MAX_VALUE)) return false;
 
         boolean identityMatch = publicAccess || allowedPlayers.contains(playerId)
                 || allowedGroups.stream().anyMatch(group -> provider.isGroupMember(playerId, group));
         // A progression-only audience is intentionally valid.
-        if (!identityMatch && progressionGroup.isEmpty()) return false;
+        boolean levelOnly = !publicAccess && allowedPlayers.isEmpty() && allowedGroups.isEmpty();
+        if (!identityMatch && !levelOnly) return false;
 
         if (progressionGroup.isPresent()) {
             int level = provider.progressionLevel(playerId, progressionGroup.get());
             if (level < 0) throw new IllegalStateException("AudienceProvider returned a negative level");
             if (level < minLevel || level > maxLevel) return false;
         }
-        return identityMatch || progressionGroup.isPresent();
+        return true;
     }
 }

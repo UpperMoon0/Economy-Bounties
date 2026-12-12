@@ -77,6 +77,7 @@ public final class PlayerBountyStateJsonCodec {
         json.addProperty("reward", view.rewardAmount().toPlainString());
         json.addProperty("status", view.status().name());
         json.addProperty("seed", view.deterministicSeed());
+        if (view.settledAt() != null) json.addProperty("settled_at", view.settledAt().toString());
         json.addProperty("payout_tx", view.payoutTransactionId());
         JsonArray objectives = new JsonArray();
         for (BountyObjectiveView objective : view.objectives()) {
@@ -103,6 +104,7 @@ public final class PlayerBountyStateJsonCodec {
         return new BountyView(UUID.fromString(json.get("instance").getAsString()), player, definition,
                 Instant.parse(json.get("offered_at").getAsString()), Instant.parse(json.get("expires_at").getAsString()),
                 new BigDecimal(json.get("reward").getAsString()), objectives, BountyStatus.valueOf(json.get("status").getAsString()),
-                json.get("seed").getAsLong(), json.has("payout_tx") ? json.get("payout_tx").getAsString() : "");
+                json.get("seed").getAsLong(), json.has("payout_tx") ? json.get("payout_tx").getAsString() : "",
+                json.has("settled_at") ? Instant.parse(json.get("settled_at").getAsString()) : null);
     }
 }

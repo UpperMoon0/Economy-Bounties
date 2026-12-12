@@ -1,6 +1,8 @@
 package com.nstut.economybounties.data;
 
 import com.nstut.economybounties.api.BountyStateStore;
+import com.nstut.economybounties.api.BountyView;
+import java.util.List;
 import com.nstut.economybounties.api.PlayerBountyStateSnapshot;
 
 import java.io.IOException;
@@ -8,7 +10,6 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,7 +27,7 @@ public final class JsonDirectoryBountyStateStore implements BountyStateStore {
     @Override
     public synchronized Optional<PlayerBountyStateSnapshot> load(UUID playerId) {
         Path path = path(playerId);
-        if (!Files.isRegularFile(path)) return Optional.empty();
+        if (Files.notExists(path)) return Optional.empty();
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             PlayerBountyStateSnapshot snapshot = codec.decode(reader);
             if (!playerId.equals(snapshot.playerId())) throw new IllegalStateException("Player state file contains the wrong UUID");
@@ -40,17 +41,24 @@ public final class JsonDirectoryBountyStateStore implements BountyStateStore {
     public synchronized void save(PlayerBountyStateSnapshot snapshot) {
         Path path = path(snapshot.playerId());
         try {
-            Files.createDirectories(directory);
-            Path temp = path.resolveSibling(path.getFileName() + ".tmp");
-            Files.writeString(temp, codec.encode(snapshot), StandardCharsets.UTF_8);
-            try {
-                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
+            BountyCheckpoint.write(path, codec.encode(snapshot));
         } catch (IOException error) {
             throw new IllegalStateException("Failed to save bounty state " + path, error);
         }
+    }
+
+    private JsonDirectoryBountyStateStore history(UUID instance) {
+        return new JsonDirectoryBountyStateStore(directory.resolve("settled").resolve(instance.toString()), codec);
+    }
+
+    @Override public boolean archive(BountyView view) {
+        history(view.instanceId()).save(new PlayerBountyStateSnapshot(view.playerId(), List.of(view), List.of(), List.of()));
+        return true;
+    }
+
+    @Override public Optional<BountyView> archived(UUID player, UUID instance) {
+        return history(instance).load(player).flatMap(s -> s.bounties().stream()
+                .filter(v -> v.instanceId().equals(instance)).findFirst());
     }
 
     private Path path(UUID playerId) { return directory.resolve(playerId + ".json"); }

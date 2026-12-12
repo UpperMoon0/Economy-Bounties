@@ -181,6 +181,7 @@ class OrderBoardServiceTest {
         after.replaceDefinitions(List.of(board));
         assertFalse(after.list(A,0,NOW.plusSeconds(10)).get(0).canAccept());
         assertEquals(1,recovered.list(A,NOW.plusSeconds(10)).size());
+        assertEquals(NOW.plusSeconds(120), recovered.list(A,NOW.plusSeconds(10)).get(0).expiresAt());
         assertEquals(0,recovered.list(B,NOW.plusSeconds(10)).size());
     }
 
@@ -212,5 +213,48 @@ class OrderBoardServiceTest {
         assertTrue(manager.list(A,0,NOW).isEmpty());
         assertEquals(1,manager.list(A,0,NOW.plusSeconds(100)).size());
         assertTrue(manager.list(A,0,NOW.plusSeconds(301)).isEmpty());
+    }
+
+    @Test
+    void lateObservationDoesNotExtendRestockAndPathsDoNotAlias() {
+        var initial = config(OrderBoardDefinition.Scope.SHARED, OrderBoardDefinition.Timer.ACCEPT, 1);
+        var other = new OrderBoardDefinition(NamespacedId.parse("economy_bounties:test/orders"),
+                initial.scope(), 1, initial.restock(), initial.rotation(), initial.allowDiscard(),
+                initial.activeFrom(), initial.activeUntil(), initial.minReward(), initial.maxReward(),
+                initial.inputs(), initial.prizes());
+        var generated = service(temp,new AtomicInteger());
+        var manager = new OrderBoardService(temp,42,generated);
+        manager.replaceDefinitions(List.of(initial, other));
+        var cards = manager.list(A,0,NOW);
+        assertNotEquals(cards.get(0).offerId(), cards.get(1).offerId());
+        manager.accept(A,0,initial.id(),0,UUID.fromString(cards.get(0).offerId()),NOW);
+        generated.cancel(A, generated.list(A,NOW).get(0).instanceId(), NOW.plusSeconds(1));
+        var restarted = new OrderBoardService(temp,42,service(temp,new AtomicInteger()));
+        restarted.replaceDefinitions(List.of(initial, other));
+        var newCards = restarted.list(A,0,NOW.plusSeconds(30));
+        assertTrue(newCards.get(0).canAccept());
+        assertNotEquals(cards.get(0).offerId(), newCards.get(0).offerId());
+        assertEquals(cards.get(1).offerId(), newCards.get(1).offerId());
+    }
+
+    @Test
+    void sharedOfferChecksEveryViewerAndInvalidatesChangedInputs() {
+        var base = config(OrderBoardDefinition.Scope.SHARED, OrderBoardDefinition.Timer.ACCEPT, 1);
+        var restricted = new OrderBoardDefinition(base.id(), base.scope(), 1, base.restock(), base.rotation(),
+                true, base.activeFrom(), base.activeUntil(), base.minReward(), base.maxReward(),
+                List.of(new OrderBoardDefinition.Input("minecraft:carrot", LongRange.fixed(3), 1,
+                        new BigDecimal("2.00"), 5)), base.prizes());
+        var manager = new OrderBoardService(temp,42,service(temp,new AtomicInteger()));
+        manager.replaceDefinitions(List.of(restricted));
+        var first = manager.list(A,0,NOW).get(0);
+        assertFalse(first.canAccept());
+        var other = manager.list(B,5,NOW).get(0);
+        assertTrue(other.canAccept());
+        assertEquals(first.offerId(), other.offerId());
+        assertTrue(manager.accept(A,0,base.id(),0,UUID.fromString(first.offerId()),NOW).contains("level"));
+        manager.replaceDefinitions(List.of(base));
+        var changed = manager.list(A,0,NOW).get(0);
+        assertTrue(changed.canAccept());
+        assertNotEquals(first.offerId(), changed.offerId());
     }
 }

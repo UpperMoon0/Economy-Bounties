@@ -30,8 +30,7 @@ configurations {
 dependencies {
     forge "net.minecraftforge:forge:${project.forge_version}"
     modImplementation "dev.architectury:architectury-forge:${project.architectury_api_version}"
-    compileOnly "com.nstut:economy-forge-1.20.1:${rootProject.economy_version}:dev-shadow"
-    runtimeOnly "com.nstut:economy-forge-1.20.1:${rootProject.economy_version}:dev-shadow"
+    modImplementation "com.nstut:economy-forge-1.20.1:${rootProject.economy_version}"
     compileOnly "com.nstut:openui-mc-forge-1.20.1:${rootProject.openui_version}:dev-shadow"
     runtimeOnly "com.nstut:openui-mc-forge-1.20.1:${rootProject.openui_version}:dev-shadow"
     implementation project(':common')

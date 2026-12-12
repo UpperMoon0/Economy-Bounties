@@ -92,9 +92,17 @@ class DefaultPostedBountyServiceTest {
         final Set<UUID> payouts = new HashSet<>();
         final Set<UUID> refunds = new HashSet<>();
         boolean failNextRefund;
+        int attempts;
+        boolean reject;
+        boolean uncertain;
+        @Override public Optional<Boolean> funded(UUID id) { return Optional.of(funds.contains(id)); }
 
         @Override public Result fund(UUID id, UUID creator, BigDecimal amount, Map<String, String> metadata) {
-            funds.add(id); return Result.success("fund-" + id);
+            attempts++;
+            if (reject) return Result.failure("Insufficient funds");
+            funds.add(id);
+            if (uncertain) throw new IllegalStateException("Lost response after debit");
+            return Result.success("fund-" + id);
         }
         @Override public Result payout(UUID id, UUID claimant, BigDecimal amount, Map<String, String> metadata) {
             payouts.add(id); return Result.success("pay-" + id);
@@ -103,5 +111,61 @@ class DefaultPostedBountyServiceTest {
             if (failNextRefund) { failNextRefund = false; return Result.failure("retry"); }
             refunds.add(id); return Result.success("refund-" + id);
         }
+    }
+
+    @Test
+    void oldSettlementsLeaveTheHotStoreWithoutLosingReplayProtection(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        var creator = UUID.randomUUID();
+        var submission = UUID.randomUUID();
+        var escrow = new FakeEscrow();
+        var store = new com.nstut.economybounties.data.JsonFilePostedBountyStore(dir.resolve("jobs.json"));
+        var service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(), store, escrow);
+        var draft = request(BountyAudience.publicAudience(), Duration.ofHours(1));
+        var now = Instant.parse("2026-09-02T00:00:00Z");
+        var first = service.createOnce(creator, submission, draft, now).bounty();
+        service.cancel(creator, first.bountyId(), now);
+        for (int i = 0; i < 64; i++) {
+            var job = service.create(creator, draft, now).bounty();
+            service.cancel(creator, job.bountyId(), now);
+        }
+        assertEquals(64, store.load().size());
+        var restarted = new DefaultPostedBountyService(AudienceProvider.NONE, registry(), store, escrow);
+        assertEquals(PostedBountyStatus.CANCELLED, restarted.get(first.bountyId(), now).orElseThrow().status());
+        assertEquals(first.bountyId(), restarted.createOnce(creator, submission, draft, now).bounty().bountyId());
+        assertEquals(65, escrow.attempts);
+    }
+
+    @Test
+    void progressionDoesNotGrantAnUnlistedPlayerAccess() {
+        UUID allowed = UUID.randomUUID();
+        var audience = new BountyAudience(false, Set.of(allowed), Set.of(), Set.of(), Optional.of(KILL), 0, 5);
+        assertTrue(audience.isEligible(allowed, AudienceProvider.NONE));
+        assertFalse(audience.isEligible(UUID.randomUUID(), AudienceProvider.NONE));
+        var legacy = new BountyAudience(true, Set.of(), Set.of(), Set.of(), Optional.empty(), 0, 10);
+        assertFalse(legacy.isEligible(allowed, AudienceProvider.NONE));
+    }
+
+    @Test
+    void noSecondDebitAcrossRejectionLostResponseAndRestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        var escrow = new FakeEscrow();
+        var store = new com.nstut.economybounties.data.JsonFilePostedBountyStore(dir.resolve("jobs.json"));
+        var service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(), store, escrow);
+        var draft = request(BountyAudience.publicAudience(), Duration.ofHours(1));
+        UUID creator = UUID.randomUUID(), rejected = UUID.randomUUID(), pending = UUID.randomUUID();
+        Instant now = Instant.parse("2026-09-02T00:00:00Z");
+        escrow.reject = true;
+        assertEquals(PostedBountyService.CreateResult.Status.REJECTED, service.createOnce(creator, rejected, draft, now).status());
+        escrow.reject = false;
+        escrow.uncertain = true;
+        var result = service.createOnce(creator, pending, draft, now);
+        assertEquals(PostedBountyService.CreateResult.Status.FUNDING_PENDING, result.status());
+        service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(), store, escrow);
+        service.recover(now.plusSeconds(10));
+        assertEquals(PostedBountyService.CreateResult.Status.REJECTED, service.createOnce(creator, rejected, draft, now).status());
+        var retry = service.createOnce(creator, pending, draft, now);
+        assertEquals(result.bounty().bountyId(), retry.bounty().bountyId());
+        assertEquals(PostedBountyStatus.OPEN, retry.bounty().status());
+        assertEquals(2, escrow.attempts);
     }
 }

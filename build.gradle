@@ -16,7 +16,17 @@ allprojects {
     group = rootProject.maven_group
     version = rootProject.mod_version
     repositories {
-        mavenLocal()
+        // The controller supplies an isolated repository verified against the public release.
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'NsTutRelease'
+                    url = uri(providers.gradleProperty('nstutMaven').getOrElse('https://nstut.cloud/maven'))
+                    metadataSources { mavenPom(); artifact() }
+                }
+            }
+            filter { includeGroupByRegex 'com[.]nstut' }
+        }
         mavenCentral()
         maven { url 'https://maven.architectury.dev/' }
         maven { url 'https://maven.neoforged.net/releases' }

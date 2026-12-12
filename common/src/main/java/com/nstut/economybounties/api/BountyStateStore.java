@@ -10,5 +10,8 @@ import java.util.UUID;
 public interface BountyStateStore {
     Optional<PlayerBountyStateSnapshot> load(UUID playerId);
 
+    default boolean archive(BountyView terminal) { return false; }
+    default Optional<BountyView> archived(UUID player, UUID instance) { return Optional.empty(); }
+
     void save(PlayerBountyStateSnapshot snapshot);
 }

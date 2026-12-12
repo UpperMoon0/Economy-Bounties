@@ -30,6 +30,7 @@ dependencies {
     implementation "com.nstut:openui-mc-neoforge-26.1.2:${openui_version}"
     localRuntime "com.nstut:economy-neoforge-26.1.2:${economy_version}"
     localRuntime "com.nstut:openui-mc-neoforge-26.1.2:${openui_version}"
+    testRuntimeOnly 'com.google.code.gson:gson:2.11.0'
     testImplementation platform('org.junit:junit-bom:5.11.4'); testImplementation 'org.junit.jupiter:junit-jupiter'; testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 test { useJUnitPlatform() }
@@ -40,6 +41,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
     inputs.properties replaceProperties; expand replaceProperties; from 'src/main/templates'; into 'build/generated/sources/modMetadata'
 }
 sourceSets.main.resources.srcDir generateModMetadata; neoForge.ideSyncTask generateModMetadata
+tasks.named('sourcesJar') { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }
 processResources { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }
 tasks.withType(JavaCompile).configureEach { options.encoding='UTF-8' }
 publishing { publications { mavenJava(MavenPublication) { artifactId=base.archivesName.get(); from components.java } } }

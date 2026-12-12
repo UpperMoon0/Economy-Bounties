@@ -115,4 +115,33 @@ class BoardCodecTest {
         assertThrows(IllegalArgumentException.class, () -> BoardCodec.decodeRequest(""));
         assertThrows(IllegalArgumentException.class, () -> BoardCodec.decodeSnapshot(" "));
     }
+
+    @Test
+    void rejectsExponentAndPartialBucketBeforeSubmission() {
+        for (String bad : List.of("1e9999999", "0.001", "0", "-1", "1000000000.01"))
+            assertThrows(IllegalArgumentException.class, () -> BoardRequest.rewardValue(bad));
+        var draft = new BoardRequest.CreateDraft("Water", "", "minecraft:bucket", "1.00", 60,
+                List.of(new BoardRequest.ObjectiveDraft("economy_bounties:deliver_fluid", "minecraft:water", 500)),
+                new BoardRequest.AudienceDraft(true, List.of(), List.of(), List.of(), "", 0, Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> BoardRequest.create(draft));
+    }
+
+    @Test
+    void pagedSnapshotsKeepEveryJobAndTheSession() {
+        var entries = java.util.stream.IntStream.range(0, 200).mapToObj(i -> new BoardSnapshot.BountyEntry(
+                Integer.toString(i), "posted", "Delivery:", "Creator", "\u6771".repeat(480),
+                "200", "OPEN", 9000L, List.of(), false, true, false, "minecraft:iron_ingot", true)).toList();
+        var board = new BoardSnapshot(List.of(), List.of(), entries, "", List.of());
+        var session = java.util.UUID.randomUUID();
+        var seen = new java.util.ArrayList<BoardSnapshot.BountyEntry>();
+        for (int i = 0; ; i++) {
+            var page = BoardCodec.page(board, i, session, i == 0, "", false);
+            var decoded = BoardCodec.decodeSnapshot(BoardCodec.encodeSnapshot(page));
+            assertEquals(session, decoded.session());
+            assertEquals(i == 0, decoded.opening());
+            seen.addAll(decoded.posted());
+            if (i == decoded.pages() - 1) break;
+        }
+        assertEquals(entries, seen);
+    }
 }

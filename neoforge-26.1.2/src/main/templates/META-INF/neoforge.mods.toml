@@ -33,3 +33,10 @@ type="required"
 versionRange="[${openui_version},)"
 ordering="AFTER"
 side="CLIENT"
+
+[[dependencies.${mod_id}]]
+modId="architectury"
+type="required"
+versionRange="[20.0.7,)"
+ordering="AFTER"
+side="BOTH"

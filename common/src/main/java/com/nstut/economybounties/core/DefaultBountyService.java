@@ -138,6 +138,10 @@ public final class DefaultBountyService implements BountyService {
         if (!expiresAt.isAfter(now)) throw new IllegalArgumentException("Order deadline already passed");
         PlayerBountyState state = state(playerId);
         BountyInstanceState existing = state.instances().get(instanceId);
+        if (existing == null) {
+            var archived = stateStore.archived(playerId, instanceId);
+            if (archived.isPresent()) return archived.get();
+        }
         if (existing != null) {
             if (!existing.playerId().equals(playerId) || !existing.definition().id().equals(definition.id()))
                 throw new IllegalStateException("Order grant identity collision");
@@ -260,8 +264,8 @@ public final class DefaultBountyService implements BountyService {
             return new ClaimResult(ClaimResult.Status.PAYOUT_FAILED, instance.view(), payout.message());
         }
 
-        instance.markClaimed(payout.transactionId());
-        playerState.recordClaim(instance.definition().id(), now.plus(instance.definition().cooldown()), historyLimit);
+        instance.markClaimed(payout.transactionId(), now);
+        playerState.recordClaim(instance.definition().id(), instance.definition().cooldown().isZero() ? null : now.plus(instance.definition().cooldown()), historyLimit);
         save(playerState);
         return new ClaimResult(ClaimResult.Status.PAID, instance.view(), payout.message());
     }
@@ -274,7 +278,8 @@ public final class DefaultBountyService implements BountyService {
         PlayerBountyState playerState = state(playerId);
         boolean dirty = playerState.expireAll(now);
         if (dirty) save(playerState);
-        return Optional.ofNullable(playerState.instances().get(instanceId)).map(BountyInstanceState::view);
+        return Optional.ofNullable(playerState.instances().get(instanceId)).map(BountyInstanceState::view)
+                .or(() -> stateStore.archived(playerId, instanceId));
     }
 
     @Override
@@ -312,6 +317,10 @@ public final class DefaultBountyService implements BountyService {
                                              long seed, SplittableRandom random, boolean expired) {
         UUID instanceId = DeterministicSeed.uuid(random);
         BountyInstanceState existing = playerState.instances().get(instanceId);
+        if (existing == null) {
+            var archived = stateStore.archived(playerId, instanceId);
+            if (archived.isPresent()) return archived;
+        }
         if (existing != null) {
             if (expired) save(playerState);
             return Optional.of(existing.view());
@@ -344,7 +353,21 @@ public final class DefaultBountyService implements BountyService {
     }
 
     private void save(PlayerBountyState state) {
-        stateStore.save(state.snapshot());
+        try {
+            var settled = state.instances().values().stream().filter(i -> switch (i.status()) {
+                case CLAIMED, EXPIRED, CANCELLED -> true;
+                default -> false;
+            }).toList();
+            for (int i = 0; i < settled.size() - 64; i++) {
+                BountyView view = settled.get(i).view();
+                if (!stateStore.archive(view)) break;
+                state.instances().remove(view.instanceId());
+            }
+            stateStore.save(state.snapshot());
+        } catch (RuntimeException failed) {
+            states.remove(state.playerId());
+            throw failed;
+        }
     }
 
     private static BountyDefinition weightedPick(List<BountyDefinition> candidates, SplittableRandom random) {

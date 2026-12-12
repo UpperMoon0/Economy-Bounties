@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoardScreenLayoutTest {
     @Test
+    void compactEditorUsesTheWholeColumn() {
+        assertEquals(212, BoardBrowserLayout.editorWidth(320 - 12 - 62 - 26 - 8));
+        assertTrue(BoardBrowserLayout.editorWidth(335) >= 180);
+    }
+
+    @Test
     void inventoryShortcutNeverClosesWhileTypingOrModalIsOpen() {
         assertFalse(BoardScreenKeyPolicy.closeOnInventoryKey(false, false, false));
         assertFalse(BoardScreenKeyPolicy.closeOnInventoryKey(true, true, false));

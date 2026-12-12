@@ -6,13 +6,13 @@ Economy Bounties owns bounty gameplay: groups, tiers, deterministic generation, 
 
 ## Automatic Orders (Hay Day-style)
 
-The **Orders** tab on the same OpenUI Bounty Board fills automatically from independent, weighted *item inputs* and *reward tiers*. There is no Roll button. Filter by **All / Personal / Global** scope, with **Normal / Special** as a separate type filter. Global offers are shared first-come orders; Special can be either Personal or Global. Search items, filter availability, sort, and toggle grid/list. Accept an offer to create a normal generated bounty, then finish and claim it under **Contracts**. If you already have the entire required stack in your inventory, use **Deliver now** for a single server-authoritative action that accepts, consumes the exact items, and claims the Economy payout; the slot restocks only after settlement. Personal orders may be discarded for a cooldown. No player funds these server-generated orders.
+The **Orders** tab on the same OpenUI Bounty Board fills automatically from independent, weighted *item inputs* and *reward tiers*. There is no Roll button. Filter by **All / Personal / Global** scope, with **Normal / Special** as a separate type filter. Global offers are shared first-come orders; Special can be either Personal or Global. Search items, filter availability, sort, and toggle grid/list. Accept an offer to create a normal generated bounty, then finish and claim it under **My Jobs**. If you already have the entire required stack in your inventory, use **Deliver now** for a single server-authoritative action that accepts, consumes the exact items, and claims the Economy payout; the slot restocks only after settlement. Personal orders may be discarded for a cooldown. No player funds these server-generated orders.
 
-**Using the screen:** The board uses a narrow, independently scrollable **Economy-style left sidebar** for Orders, Contracts, Posted and Create, replacing the large horizontal tab bar. Orders defaults to a scrollable, two-column **item-icon grid**; search, scope/type/status filters, sorting, Ready-only and a **Grid/List** toggle are available at the top. Select an offer to see inventory progress, Economy reward and timing on the right. **Details scroll independently while Accept, Deliver now and Discard stay pinned.** Contracts and Posted use the same search/filter/sort/grid/list browser, with independently scrolling objective details and pinned delivery/claim/cancel actions. Posted supports **Mine** filtering from a server-trusted creator flag. Post Job uses a single-scrolling, content-sized objective builder with native Minecraft item icons, quick target selectors, Use Held Item and optional custom ID, compact reward/lifetime cards, collapsible audience restrictions and a card-style live preview with fixed Check / Post actions. Post validates required fields before sending the server-authoritative funding request.
+**Using the screen:** The board uses a narrow, independently scrollable **Economy-style left sidebar** for Orders, My Jobs, Posted and Create, replacing the large horizontal tab bar. Orders defaults to a scrollable, two-column **item-icon grid**; search, scope/type/status filters, sorting, Ready-only and a **Grid/List** toggle are available at the top. Select an offer to see inventory progress, Economy reward and timing on the right. **Details scroll independently while Accept, Deliver now and Discard stay pinned.** My Jobs and Posted use the same search/filter/sort/grid/list browser, with independently scrolling objective details and pinned delivery/claim/cancel actions. Posted supports **Mine** filtering from a server-trusted creator flag. Post Job uses a single-scrolling, content-sized objective builder with native Minecraft item icons, quick target selectors, Use Held Item and optional custom ID, compact reward/lifetime cards, collapsible audience restrictions and a card-style live preview with fixed Check / Post actions. Post validates required fields before sending the server-authoritative funding request.
 
 Included datapack examples: `farm_orders`, `town_dispatch`, `daily_special`, and `harvest_festival`. Inputs define items, quantity ranges, relative weights, progression levels and reference prices; reward tiers independently define rarity weights, multipliers, bonuses, and one of `none`, `offer` or `accept` deadline policies. Optional UTC availability windows and event epoch ranges support daily and seasonal content.
 
-Rewards use Economy's read-only Market price quotation API when a price is available; otherwise they use the datapack's reference price. Market quotes are bounded to 0.5–2 times the configured reference to resist spoofed listings, and every board has an absolute payout ceiling. The client cannot submit rewards, quantities or inventory progress.
+Rewards use Economy's read-only Market price quotation API when a price is available; otherwise they use the datapack's reference price. Market quotes are bounded to 0.5–2 times the configured reference to resist spoofed listings, and every board has an absolute payout ceiling. Only the server chooses automatic order rewards and quantities and applies inventory progress.
 
 See **[Automatic Orders: configuration, UX and recovery](docs/automatic-orders.md)** for the schema, authoring guide, timer semantics, persistence and failure modes.
 
@@ -22,9 +22,9 @@ Run `/bounties` to open the server-backed OpenUI bounty board.
 
 The board supports:
 
-- **Contracts** — track automatically issued orders, deliver objectives, and claim Economy rewards. Players cannot manually generate system bounty offers.
+- **My Jobs** — track automatically issued orders, deliver objectives, and claim Economy rewards. Players cannot manually generate system bounty offers.
 - **Player-posted bounties** — create and fund contracts, choose one or more objectives, set a lifetime and audience policy, accept eligible contracts, complete them and collect escrowed rewards.
-- **Delivery objectives** — `deliver_item` consumes matching items from the claimant's real server inventory; `deliver_fluid` consumes matching fluid buckets and returns empty buckets.
+- **Delivery objectives** — `deliver_item` consumes plain, unmodified stacks from the main inventory and hotbar; `deliver_fluid` requires whole buckets of 1,000 mB and returns empty buckets.
 - **Gameplay objectives** — built-in adapters record entity kills, block mining, item crafting and location/dimension visits from server-side gameplay events.
 - **Crash-safe money operations** — posted funding, payout and refund states persist before Economy transfers and recover safely after restart.
 
@@ -36,7 +36,7 @@ Consumable delivery is scoped to an exact **bounty UUID + objective index**. Del
 
 Place `economy_bounties:bounty_board` and right-click it to open the existing **OpenUI** bounty screen. The board is listed in its own **Economy Bounties** creative tab; `/bounties` remains available as a shortcut. Its directional model currently reuses Economy's Market Terminal and casing textures.
 
-The bundled `economy_bounties:example_board` contains six legacy engine/datapack test definitions. **They are not player-rollable.** Playable automatic offers are generated by the dedicated order-board pools and appear under Orders; accepted offers are tracked under Contracts.
+The bundled `economy_bounties:example_board` contains six legacy engine/datapack test definitions. **They are not player-rollable.** Playable automatic offers are generated by the dedicated order-board pools and appear under Orders; accepted offers are tracked under My Jobs.
 
 ## Supported targets
 
@@ -46,7 +46,7 @@ The bundled `economy_bounties:example_board` contains six legacy engine/datapack
 - NeoForge 1.21.1
 - NeoForge 26.1.2
 
-Runtime metadata requires **Economy 0.0.23 or later**. OpenUI MC **0.0.16 or later** is a required **client-side** dependency and is not required on a dedicated server.
+Runtime metadata requires **Economy 0.0.23 or later**. OpenUI MC **0.0.20 or later** is a required **client-side** dependency and is not required on a dedicated server.
 
 ## Engine and extension points
 
@@ -121,6 +121,6 @@ A progression addon supplies `ProgressionProvider.level(player, group)`. Minecra
 
 The built-in Economy adapter uses Economy 0.0.23+'s stable public API. Bounty transactions use namespaced causes such as `economy_bounties:bounty_reward`, with bounty identifiers and operation identifiers copied into structured transaction metadata. Generated rewards may be mint-backed or treasury-backed; player-posted bounty funds use the Economy server account as their transfer boundary.
 
-CI publishes current `Economy/main` to Maven local first and then resolves Economy Bounties through the public Maven coordinates rather than Gradle composite substitution. That intentionally catches missing/transitive artifact and stable-API compatibility problems that an external addon consumer would hit.
+Jenkins fetches OpenUI MC 0.0.20 from [public Maven](https://nstut.cloud/maven) and verifies the release against source commit `17bb72160f4bee3a8647c25abef8aa8e3c7749b0`. It checks the five Economy 0.0.23 release JARs against `economy.lock.json` and the publisher receipt, then shares one isolated Maven repository across the three version groups. For a local build, supply the verified repository with `./gradlew -PnstutMaven=/absolute/path/to/maven testAllVersions buildAll`. The build uses Gradle 9.1 and JDK 25 with Java 17 and 21 toolchains.
 
 See [`docs/architecture.md`](docs/architecture.md) for boundary rules and persistence/recovery details.

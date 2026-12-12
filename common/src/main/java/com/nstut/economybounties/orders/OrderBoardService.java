@@ -10,13 +10,9 @@ import com.nstut.economybounties.core.DefaultBountyService;
 import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -88,19 +84,21 @@ public final class OrderBoardService {
     public synchronized List<Card> list(UUID player, int level, Instant now) {
         List<Card> result = new ArrayList<>();
         for (OrderBoardDefinition board : definitions.values()) {
-            if (!board.active(now)) continue;
             State state = state(board, player);
             reconcile(board, state, level, now);
+            if (!board.active(now)) continue;
             for (Slot slot : state.slots) {
-                boolean available = slot.offer != null && slot.claimant == null;
-                String status = available ? "AVAILABLE" : slot.claimant != null
+                if (slot.index >= board.slots()) continue;
+                boolean locked = slot.offer != null && slot.claimant == null && level < slot.minimumLevel;
+                boolean available = !locked && slot.offer != null && slot.claimant == null;
+                String status = locked ? "LEVEL " + slot.minimumLevel : available ? "AVAILABLE" : slot.claimant != null
                         ? (slot.restockAt > 0 ? "RESTOCKING"
                         : slot.claimant.equals(player) ? "TAKEN" : "CLAIMED") : "RESTOCKING";
                 result.add(new Card(board.id().toString(), board.scope().name(), slot.index,
                         slot.offer == null ? "" : slot.offer.toString(),
                         slot.title, slot.item, slot.quantity, slot.reward.toPlainString(),
                         slot.rarity, slot.timer.name(), status,
-                        slot.duration, slot.expires, slot.restockAt, available,
+                        slot.duration, Math.min(board.activeUntil(), Math.min(slot.rotationAt, slot.expires)), slot.restockAt, available,
                         available && board.allowDiscard() && board.scope() == OrderBoardDefinition.Scope.PERSONAL));
             }
         }
@@ -118,28 +116,30 @@ public final class OrderBoardService {
         if (slot.offer == null || !slot.offer.equals(offer)) return "This order has rotated; refresh the board";
         if (slot.claimant != null && !slot.claimant.equals(player)) return "Another player already accepted this order";
         if (slot.claimant == null) {
+            if (level < slot.minimumLevel) return "Requires level " + slot.minimumLevel;
             long outstanding = generated.list(player, now).stream()
                     .filter(view -> view.status() == BountyStatus.OFFERED
                             || view.status() == BountyStatus.ACTIVE
                             || view.status() == BountyStatus.COMPLETED).count();
             if (outstanding >= 24) return "Finish or claim existing contracts before accepting more orders";
         }
-        if (slot.claimant != null && slot.granted) return "Order already accepted; see Generated contracts";
+        if (slot.claimant != null && slot.granted) return "Order already accepted; see My Jobs";
         if (slot.claimant == null) {
             slot.claimant = player;
+            slot.acceptedAt = now.getEpochSecond();
             // Replenish only after the accepted bounty settles.
             slot.restockAt = 0;
             save(board, state);
         }
         return finishClaim(board, state, slot, now) ?
-                "Order accepted. Deliver items and claim the reward in Generated contracts" :
+                "Order accepted. Deliver items and claim the reward in My Jobs" :
                 "Order reserved. Grant is pending; refresh to retry safely";
     }
 
     public synchronized String discard(UUID player, int level, NamespacedId boardId, int index,
                                        UUID offer, Instant now) {
         OrderBoardDefinition board = definitions.get(boardId);
-        if (board == null || board.scope() != OrderBoardDefinition.Scope.PERSONAL || !board.allowDiscard())
+        if (board == null || !board.active(now) || board.scope() != OrderBoardDefinition.Scope.PERSONAL || !board.allowDiscard())
             return "This order cannot be discarded";
         State state = state(board, player);
         reconcile(board, state, level, now);
@@ -155,31 +155,48 @@ public final class OrderBoardService {
     /** Called while loading a board and periodically by the server. No client triggers payout. */
     public synchronized void refresh(UUID player, int level, Instant now) {
         for (OrderBoardDefinition board : definitions.values()) {
-            if (!board.active(now)) continue;
             reconcile(board, state(board, player), level, now);
         }
     }
 
     private void reconcile(OrderBoardDefinition board, State state, int level, Instant now) {
         boolean dirty = false;
+        // Honor accepted locks even if the event closes or a reload shrinks the board.
+        for (Slot slot : state.slots) {
+            if (slot.claimant != null && !slot.granted) finishClaim(board, state, slot, now);
+        }
+        if (!board.active(now)) return;
         int count = board.slots();
-        while (state.slots.size() > count) { state.slots.remove(state.slots.size()-1); dirty = true; }
+        String revision = UUID.nameUUIDFromBytes(board.toString().getBytes(StandardCharsets.UTF_8)).toString();
+        if (!revision.equals(state.revision)) {
+            for (Slot slot : state.slots) {
+                if (slot.offer != null && slot.claimant == null) clear(slot, 0);
+            }
+            state.revision = revision;
+            dirty = true;
+        }
+        while (state.slots.size() > count) {
+            Slot last = state.slots.get(state.slots.size()-1);
+            if (last.claimant != null && !last.granted) break;
+            state.slots.remove(state.slots.size()-1);
+            dirty = true;
+        }
         while (state.slots.size() < count) {
             state.slots.add(new Slot(state.slots.size()));
             dirty = true;
         }
         long epoch = now.getEpochSecond();
         for (Slot slot : state.slots) {
-            if (slot.claimant != null && !slot.granted) {
-                if (finishClaim(board, state, slot, now)) dirty = true;
-            }
+            if (slot.index >= count) continue;
             if (slot.claimant != null && slot.granted) {
                 BountyView view = generated.get(slot.claimant, instanceId(slot, slot.claimant), now).orElse(null);
                 if (view != null && slot.restockAt == 0
                         && (view.status() == BountyStatus.CLAIMED
                             || view.status() == BountyStatus.CANCELLED
                             || view.status() == BountyStatus.EXPIRED)) {
-                    slot.restockAt = epoch + board.restock().toSeconds();
+                    long end = view.settledAt() != null ? view.settledAt().getEpochSecond()
+                            : view.status() == BountyStatus.EXPIRED ? view.expiresAt().getEpochSecond() : epoch;
+                    slot.restockAt = end + board.restock().toSeconds();
                     dirty = true;
                 }
                 if (slot.restockAt > 0 && epoch >= slot.restockAt) {
@@ -189,7 +206,7 @@ public final class OrderBoardService {
             }
             if (slot.offer != null && slot.claimant == null
                     && (epoch >= slot.expires || epoch >= slot.rotationAt)) {
-                clear(slot, epoch + board.restock().toSeconds());
+                clear(slot, Math.min(slot.expires, slot.rotationAt) + board.restock().toSeconds());
                 dirty = true;
             }
             if (slot.offer == null && epoch >= slot.restockAt) {
@@ -201,7 +218,7 @@ public final class OrderBoardService {
 
     private boolean generate(OrderBoardDefinition board, State state, Slot slot, int level, Instant now) {
         List<OrderBoardDefinition.Input> inputs = board.inputs().stream()
-                .filter(i -> level >= i.minimumLevel()).toList();
+                .filter(i -> board.scope() == OrderBoardDefinition.Scope.SHARED || level >= i.minimumLevel()).toList();
         List<OrderBoardDefinition.Prize> prizes = board.prizes().stream()
                 .filter(r -> r.active(now)).toList();
         if (inputs.isEmpty() || prizes.isEmpty()) {
@@ -232,6 +249,7 @@ public final class OrderBoardService {
         slot.generation = state.counter;
         slot.offer = UUID.nameUUIDFromBytes((board.id() + ":" + state.owner + ":" + slot.index +
                 ":" + slot.generation).getBytes(StandardCharsets.UTF_8));
+        slot.minimumLevel = input.minimumLevel();
         slot.item = input.target();
         slot.quantity = quantity;
         slot.reward = amount;
@@ -254,8 +272,8 @@ public final class OrderBoardService {
         if (slot.claimant == null || slot.offer == null) return false;
         UUID instance = instanceId(slot, slot.claimant);
         long expires = switch (slot.timer) {
-            case NONE -> now.getEpochSecond() + NO_DEADLINE_SECONDS;
-            case ACCEPT -> now.getEpochSecond() + slot.duration;
+            case NONE -> slot.acceptedAt + NO_DEADLINE_SECONDS;
+            case ACCEPT -> slot.acceptedAt + slot.duration;
             case OFFER -> slot.created + slot.duration;
         };
         if (now.getEpochSecond() >= expires) {
@@ -267,7 +285,7 @@ public final class OrderBoardService {
                 save(board, state);
                 return true;
             }
-            clear(slot, now.getEpochSecond() + board.restock().toSeconds());
+            clear(slot, expires + board.restock().toSeconds());
             save(board, state);
             return false;
         }
@@ -278,7 +296,7 @@ public final class OrderBoardService {
                 List.of(new ObjectiveDefinition(BuiltinObjectiveTypes.DELIVER_ITEM, slot.item,
                         LongRange.fixed(slot.quantity), Map.of())),
                 new RewardDefinition(DecimalRange.fixed(slot.reward),
-                        Map.of("funding","mint","order_board", board.id().toString(),"order_rarity",slot.rarity)),
+                        Map.of("funding","mint","order_board", board.id().toString(),"order_rarity",slot.rarity,"order_title",slot.title)),
                 Duration.ofSeconds(Math.max(1,expires - now.getEpochSecond())), Duration.ZERO,
                 java.util.Set.of("automatic_order",slot.rarity.toLowerCase(java.util.Locale.ROOT)));
         try {
@@ -331,11 +349,14 @@ public final class OrderBoardService {
     private static final class State {
         final UUID owner;
         long counter;
+        String revision = "";
         final List<Slot> slots = new ArrayList<>();
         State(UUID owner) { this.owner = owner; }
     }
     private static final class Slot {
         final int index;
+        int minimumLevel;
+        long acceptedAt;
         long generation, quantity, duration, created, expires, rotationAt, restockAt;
         UUID offer, claimant;
         String item = "", title = "Next order", rarity = "";
@@ -347,7 +368,7 @@ public final class OrderBoardService {
 
     private Path path(OrderBoardDefinition board, UUID owner) {
         // ResourceLocation already constrains components, but normalize and confine too.
-        String folder = board.id().toString().replace(':', '_').replace('/', '_');
+        String folder = "v2-" + UUID.nameUUIDFromBytes(board.id().toString().getBytes(StandardCharsets.UTF_8));
         Path target = dataRoot.resolve("order_boards").resolve(folder)
                 .resolve(owner.equals(SHARED) ? "shared.json" : owner + ".json").normalize();
         if (!target.startsWith(dataRoot)) throw new IllegalArgumentException("Invalid board path");
@@ -357,11 +378,21 @@ public final class OrderBoardService {
     private State load(OrderBoardDefinition board, UUID owner) {
         State state = new State(owner);
         Path path = path(board,owner);
-        if (!Files.isRegularFile(path)) return state;
+        if (!Files.isRegularFile(path)) {
+            String old = board.id().toString().replace(':', '_').replace('/', '_');
+            path = dataRoot.resolve("order_boards").resolve(old).resolve(path.getFileName());
+            if (!Files.isRegularFile(path)) return state;
+            long matches = definitions.keySet().stream()
+                    .filter(id -> id.toString().replace(':', '_').replace('/', '_').equals(old)).count();
+            if (matches != 1) throw new IllegalStateException("Ambiguous legacy board path " + old);
+        }
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             if (!owner.toString().equals(root.get("owner").getAsString()))
                 throw new IllegalStateException("Order board state belongs to another owner");
+            if (root.has("board") && !root.get("board").getAsString().equals(board.id().toString()))
+                throw new IllegalStateException("Order board identity mismatch");
+            if (root.has("revision")) state.revision = root.get("revision").getAsString();
             state.counter = root.get("counter").getAsLong();
             for (var value : root.getAsJsonArray("slots")) {
                 JsonObject j = value.getAsJsonObject();
@@ -371,6 +402,8 @@ public final class OrderBoardService {
                 slot.quantity = j.get("quantity").getAsLong();
                 slot.duration = j.get("duration").getAsLong();
                 slot.created = j.get("created").getAsLong();
+                slot.minimumLevel = j.has("minimum_level") ? j.get("minimum_level").getAsInt() : 0;
+                slot.acceptedAt = j.has("accepted_at") ? j.get("accepted_at").getAsLong() : slot.created;
                 slot.expires = j.get("expires").getAsLong();
                 slot.rotationAt = j.get("rotation_at").getAsLong();
                 slot.restockAt = j.get("restock_at").getAsLong();
@@ -397,12 +430,16 @@ public final class OrderBoardService {
     private void save(OrderBoardDefinition board, State state) {
         Path path = path(board,state.owner);
         JsonObject root = new JsonObject();
-        root.addProperty("version",1);
+        root.addProperty("version",2);
+        root.addProperty("board",board.id().toString());
+        root.addProperty("revision",state.revision);
         root.addProperty("owner",state.owner.toString());
         root.addProperty("counter",state.counter);
         JsonArray slots = new JsonArray();
         for (Slot slot : state.slots) {
             JsonObject j = new JsonObject();
+            j.addProperty("accepted_at",slot.acceptedAt);
+            j.addProperty("minimum_level",slot.minimumLevel);
             j.addProperty("index",slot.index);j.addProperty("generation",slot.generation);
             j.addProperty("quantity",slot.quantity);j.addProperty("duration",slot.duration);
             j.addProperty("created",slot.created);j.addProperty("expires",slot.expires);
@@ -417,22 +454,9 @@ public final class OrderBoardService {
         }
         root.add("slots",slots);
         try {
-            Files.createDirectories(path.getParent());
-            Path temp = path.resolveSibling(path.getFileName() + ".tmp");
-            // Durable write-ahead claim lock: flush contents before atomically
-            // replacing the slot state. Otherwise a power loss may persist the
-            // generated bounty but lose its associated claimant lock.
-            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-                ByteBuffer content = ByteBuffer.wrap(GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
-                while (content.hasRemaining()) channel.write(content);
-                channel.force(true);
-            }
-            try { Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE); }
-            catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.nstut.economybounties.data.BountyCheckpoint.write(path, GSON.toJson(root));
         } catch (java.io.IOException error) {
+            states.remove(new Key(board.id(),state.owner));
             throw new IllegalStateException("Cannot persist order board " + path,error);
         }
     }

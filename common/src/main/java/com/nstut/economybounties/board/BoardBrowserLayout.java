@@ -7,6 +7,10 @@ package com.nstut.economybounties.board;
 public final class BoardBrowserLayout {
     private BoardBrowserLayout() { }
 
+    public static int editorWidth(int availableWidth) {
+        return availableWidth < 335 ? availableWidth : availableWidth * 55 / 100;
+    }
+
     public static int browserWidth(int availableWidth, boolean grid) {
         return Math.max(80, availableWidth * (grid ? 67 : 55) / 100);
     }

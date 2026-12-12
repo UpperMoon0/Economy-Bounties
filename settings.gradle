@@ -10,7 +10,7 @@ pluginManagement {
 }
 
 plugins {
-    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.9.0'
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
 rootProject.name = 'economy-bounties'
@@ -45,34 +45,3 @@ if (needsWholeWorkspace || targetedProjects.isEmpty()) {
     }
 }
 selected.each { include it }
-
-def firstExisting = { List<String> candidates -> candidates.collect { file(it) }.find { new File(it, 'settings.gradle').isFile() } }
-// Prefer published Maven artifacts so routine builds verify the real addon API.
-def useLocalSourceDependencies = providers.gradleProperty('useLocalSources').map { it.toBoolean() }.getOrElse(false)
-def economyDir = useLocalSourceDependencies ? firstExisting(['.deps/Economy', '../Economy']) : null
-if (economyDir != null) {
-    includeBuild(economyDir) {
-        dependencySubstitution {
-            substitute module('com.nstut:economy-fabric-1.20.1') using project(':fabric-1.20.1')
-            substitute module('com.nstut:economy-forge-1.20.1') using project(':forge-1.20.1')
-            substitute module('com.nstut:economy-fabric-1.21.1') using project(':fabric-1.21.1')
-            substitute module('com.nstut:economy-neoforge-1.21.1') using project(':neoforge-1.21.1')
-            substitute module('com.nstut:economy-neoforge-26.1.2') using project(':neoforge-26.1.2')
-        }
-    }
-}
-
-def openUiDir = useLocalSourceDependencies ? firstExisting(['.deps/OpenUI-MC', '../OpenUI-MC']) : null
-if (openUiDir != null) {
-    includeBuild(openUiDir) {
-        dependencySubstitution {
-            substitute module('com.nstut:openui-mc-common-1.20.1') using project(':common-1.20.1')
-            substitute module('com.nstut:openui-mc-fabric-1.20.1') using project(':fabric-1.20.1')
-            substitute module('com.nstut:openui-mc-forge-1.20.1') using project(':forge-1.20.1')
-            substitute module('com.nstut:openui-mc-common-1.21.1') using project(':common-1.21.1')
-            substitute module('com.nstut:openui-mc-fabric-1.21.1') using project(':fabric-1.21.1')
-            substitute module('com.nstut:openui-mc-neoforge-1.21.1') using project(':neoforge-1.21.1')
-            substitute module('com.nstut:openui-mc-neoforge-26.1.2') using project(':neoforge-26.1.2')
-        }
-    }
-}

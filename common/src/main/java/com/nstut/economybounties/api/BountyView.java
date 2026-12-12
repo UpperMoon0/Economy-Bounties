@@ -16,8 +16,16 @@ public record BountyView(
         List<BountyObjectiveView> objectives,
         BountyStatus status,
         long deterministicSeed,
-        String payoutTransactionId
+        String payoutTransactionId,
+        Instant settledAt
 ) {
+    public BountyView(UUID instanceId, UUID playerId, BountyDefinition definition, Instant offeredAt,
+                      Instant expiresAt, BigDecimal rewardAmount, List<BountyObjectiveView> objectives,
+                      BountyStatus status, long deterministicSeed, String payoutTransactionId) {
+        this(instanceId, playerId, definition, offeredAt, expiresAt, rewardAmount, objectives,
+                status, deterministicSeed, payoutTransactionId, null);
+    }
+
     public BountyView {
         instanceId = Objects.requireNonNull(instanceId, "instanceId");
         playerId = Objects.requireNonNull(playerId, "playerId");

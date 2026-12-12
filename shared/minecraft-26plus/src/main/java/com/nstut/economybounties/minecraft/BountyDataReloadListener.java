@@ -27,7 +27,8 @@ public final class BountyDataReloadListener extends SimplePreparableReloadListen
     public static synchronized void register() {
         if (registered) return;
         registered = true;
-        ReloadListenerRegistry.register(PackType.SERVER_DATA, new BountyDataReloadListener());
+        ReloadListenerRegistry.register(PackType.SERVER_DATA, new BountyDataReloadListener(),
+                net.minecraft.resources.Identifier.fromNamespaceAndPath(EconomyBountiesRuntime.MOD_ID, "bounties"));
     }
 
     @Override
