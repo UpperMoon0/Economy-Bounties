@@ -1,11 +1,21 @@
 pluginManagement {
     repositories {
+        // Generic plugin dependencies (including Kotlin) belong on Central.
+        // A timeout on a loader mirror prevents Gradle from trying later repositories.
+        mavenCentral()
+        gradlePluginPortal()
         maven { url 'https://maven.fabricmc.net/' }
         maven { url 'https://maven.architectury.dev/' }
-        maven { url 'https://maven.minecraftforge.net/' }
+        maven {
+            url 'https://maven.minecraftforge.net/'
+            content {
+                includeGroupByRegex 'net[.]minecraftforge([.].*)?'
+                includeGroup 'cpw.mods'
+                includeGroup 'de.oceanlabs.mcp'
+                includeGroup 'org.spongepowered'
+            }
+        }
         maven { url 'https://maven.neoforged.net/releases' }
-        gradlePluginPortal()
-        mavenCentral()
     }
 }
 
