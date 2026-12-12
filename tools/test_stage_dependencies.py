@@ -41,6 +41,29 @@ class StagingTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 deps.stage(self.root)
 
+    def test_reject_malformed_lock_before_network_access(self):
+        for name, original in (("economy", self.lock), ("openui", self.ui)):
+            with self.subTest(name=name), patch.object(deps, "fetch") as fetch:
+                path = self.root / (name + ".lock.json")
+                invalid = dict(original["files"])
+                invalid[next(iter(invalid))] = "invalid"
+                path.write_text(json.dumps(dict(original, files=invalid)))
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    deps.stage(self.root)
+                fetch.assert_not_called()
+                path.write_text(json.dumps(original))
+
+    def test_missing_economy_jar_restored_without_refetching_openui(self):
+        with patch.object(deps, "fetch", side_effect=self.fetch) as fetch:
+            dest = deps.stage(self.root)
+            jar = next(dest.rglob("economy-*.jar"))
+            url = deps.MAVEN + jar.relative_to(dest / "com/nstut").as_posix()
+            jar.unlink()
+            fetch.reset_mock()
+            self.assertEqual(deps.stage(self.root), dest)
+            fetch.assert_called_once_with(url)
+            self.assertEqual(jar.read_bytes(), self.responses[url])
+
     def test_stale_source_or_corrupt_download(self):
         with patch.object(deps, "fetch", side_effect=self.fetch):
             lock = self.root / "economy.lock.json"

@@ -48,6 +48,8 @@ def inventory(ui, economy):
         if (module not in modules or version != "0.0.20" or
                 not re.fullmatch(re.escape(module + "-" + version) + r"(?:-dev-shadow|-sources)?\.(?:jar|pom|module)", name)):
             raise ValueError("Invalid OpenUI artifact path")
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid OpenUI digest")
         yield key, MAVEN + key, digest
 
 
