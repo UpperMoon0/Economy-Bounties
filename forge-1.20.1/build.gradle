@@ -14,6 +14,9 @@ loom {
             server()
             environment("gametestserver")
             runDir("run/gametest")
+            vmArg "-Xmx1024m"
+            vmArg "-XX:+UseSerialGC"
+            vmArg "-XX:ActiveProcessorCount=2"
             property "forge.enabledGameTestNamespaces", bountyModId
         }
     }
@@ -41,6 +44,14 @@ processResources {
     inputs.properties version: project.version, mod_id: rootProject.mod_id, mod_name: rootProject.mod_name, mod_description: rootProject.mod_description,
             mod_authors: rootProject.mod_authors, minecraft_version: project.minecraft_version, economy_version: rootProject.economy_version, openui_version: rootProject.openui_version
     filesMatching('META-INF/mods.toml') { expand(inputs.properties) }
+}
+
+// Finish the memory-intensive remap before launching the game in a combined build.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    mustRunAfter ':forge-1.20.1:build'
+    if (rootProject.findProject(':fabric-1.20.1') != null) {
+        mustRunAfter ':fabric-1.20.1:build'
+    }
 }
 
 // GameTest classes/templates are development-only. Keep them available to the
