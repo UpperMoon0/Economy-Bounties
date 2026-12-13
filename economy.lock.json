@@ -1,0 +1,16 @@
+{
+  "files": {
+    "economy-fabric-1.20.1-0.0.23.jar": "f92191a7245c2b77e67e78d1ebf2762816454a43e290139cbf28ded8f4497bf1",
+    "economy-fabric-1.20.1-0.0.23.pom": "b04a81a470d803097eecc790b51b741a405740f5ed513c86cf8a9d5f47695ba6",
+    "economy-fabric-1.21.1-0.0.23.jar": "bdbec4dd0ccc22e6f22828167dacd6d0dc1523d174aef467608b1dc8369e1d2d",
+    "economy-fabric-1.21.1-0.0.23.pom": "17c5ed981515f59e468007a388af6d03b269a9b0238373cae0240f35aeb1f05b",
+    "economy-forge-1.20.1-0.0.23.jar": "39004e9692a2cf084caf8b5d3a8f4c71173261599d9e8d979355ca29318b2a53",
+    "economy-forge-1.20.1-0.0.23.pom": "e85507cb12f15ab012ec0f3d720c2f052d692b18e0dbcd0eb205a5c567184060",
+    "economy-neoforge-1.21.1-0.0.23.jar": "5f00c908a993d83c884e688198fffd990f18831b016366f3504b93c579c55ce7",
+    "economy-neoforge-1.21.1-0.0.23.pom": "b88f1960019a88c23a5eed43135facfc911e9b8740dd020490cb24aadca3fa7b",
+    "economy-neoforge-26.1.2-0.0.23.jar": "cd983df40076d5c5548221c341b582f31a4e55f3688b0675a43cf32ce2194157",
+    "economy-neoforge-26.1.2-0.0.23.pom": "c8048cb37f7ee2a6303060befbf0228ff828e31a75f13d07da981a3c28fe97ad"
+  },
+  "source_sha": "45d6db7b5cb65199e0fb2bb85ef39497cb57e38f",
+  "version": "0.0.23"
+}

@@ -1,0 +1,27 @@
+{
+  "fabric-1.20.1": {
+    "loader": "fabric",
+    "minecraft": "1.20.1",
+    "java": 17
+  },
+  "forge-1.20.1": {
+    "loader": "forge",
+    "minecraft": "1.20.1",
+    "java": 17
+  },
+  "fabric-1.21.1": {
+    "loader": "fabric",
+    "minecraft": "1.21.1",
+    "java": 21
+  },
+  "neoforge-1.21.1": {
+    "loader": "neoforge",
+    "minecraft": "1.21.1",
+    "java": 21
+  },
+  "neoforge-26.1.2": {
+    "loader": "neoforge",
+    "minecraft": "26.1.2",
+    "java": 25
+  }
+}
