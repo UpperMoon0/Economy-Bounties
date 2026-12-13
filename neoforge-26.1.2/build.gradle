@@ -20,7 +20,11 @@ repositories { maven { url 'https://maven.architectury.dev/' } }
 base { archivesName = "${archives_name}-neoforge-${minecraft_version}" }
 java { toolchain.languageVersion = JavaLanguageVersion.of(25); withSourcesJar() }
 neoForge {
-    version = project.neo_version
+    enable {
+        version = project.neo_version
+        // The verified Maven build needs the patched game binary, not IDE sources.
+        if (project.hasProperty('nstutMaven')) disableRecompilation = true
+    }
     mods { "${mod_id}" { sourceSet(sourceSets.main) } }
 }
 configurations { runtimeClasspath.extendsFrom localRuntime }
