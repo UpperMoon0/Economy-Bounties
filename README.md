@@ -130,4 +130,14 @@ maven=$(python3 tools/stage_dependencies.py) && ./gradlew "-PnstutMaven=$maven" 
 
 On PowerShell, use `$maven = python tools/stage_dependencies.py` and then `.\gradlew.bat "-PnstutMaven=$maven" testAllVersions buildAll` after a successful download.
 
+For a memory-constrained build, use the same staged repository and run one version group at a time from the project root.
+
+```sh
+./gradlew --no-daemon --max-workers=2 "-PnstutMaven=$maven" :common:test :common-1.20.1:test :fabric-1.20.1:build :forge-1.20.1:build :forge-1.20.1:runGameTestServer
+./gradlew --no-daemon --max-workers=2 "-PnstutMaven=$maven" :common-1.21.1:test :fabric-1.21.1:build :neoforge-1.21.1:build
+./gradlew --no-daemon --max-workers=2 "-PnstutMaven=$maven" :neoforge-26.1.2:build
+```
+
+The first command finishes remapping the production JARs before starting the Forge GameTest server. The 26.1.2 build uses patched Minecraft binaries when `nstutMaven` is set. For IDE source generation, omit that property and let Gradle resolve the mod dependencies from public Maven.
+
 See [`docs/architecture.md`](docs/architecture.md) for boundary rules and persistence/recovery details.
