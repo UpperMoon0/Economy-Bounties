@@ -68,7 +68,7 @@ final class TargetCatalog {
             case "economy_bounties:kill_entity" -> {
                 for (var entity : BuiltInRegistries.ENTITY_TYPE) {
                     // Projectiles, vehicles and other non-living types cannot fire a living death event.
-                    if (!net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(entity)) continue;
+                    if (!com.nstut.economybounties.minecraft.DefeatTargets.supported(entity)) continue;
                     String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity).toString();
                     entries.add(new Entry(id, entity.getDescription().getString(), id + "_spawn_egg"));
                 }

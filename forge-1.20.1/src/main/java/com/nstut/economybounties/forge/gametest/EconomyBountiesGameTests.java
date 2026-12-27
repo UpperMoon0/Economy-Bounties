@@ -38,6 +38,14 @@ public final class EconomyBountiesGameTests {
     private EconomyBountiesGameTests() { }
 
     @GameTest(template = "economy_bounties_gametest_empty", timeoutTicks = 80)
+    public static void defeatTargets(GameTestHelper helper) {
+        if (com.nstut.economybounties.minecraft.DefeatTargets.supported(net.minecraft.world.entity.EntityType.ENDER_DRAGON)
+                || !com.nstut.economybounties.minecraft.DefeatTargets.supported(net.minecraft.world.entity.EntityType.ZOMBIE))
+            throw new AssertionError("Defeat targets must support standard death confirmation");
+        helper.succeed();
+    }
+
+    @GameTest(template = "economy_bounties_gametest_empty", timeoutTicks = 80)
     public static void bountyCommandsStayInChatWithoutAPlayConnection(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
         var feedback = new java.util.ArrayList<String>();
