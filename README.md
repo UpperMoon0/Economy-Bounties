@@ -23,7 +23,7 @@ The [visual board guide](docs/visual-board.md) covers the searchable pickers, si
 - **Player Jobs** lists player-funded contracts. Filter by **Created** to find your own posts. Review the objectives, deadline and reward before accepting a job.
 - **Post Job** lets you choose an icon, add objectives, set the reward and lifetime, and restrict eligibility. Use **Held** to copy an item from your main hand. Choose **Check** to validate your draft and **Review** to check the terms. **Reserve & post** reserves the reward from your Economy account.
 
-On compact screens, open an entry for details and choose **Back** to return to the browser. To discard an offer or cancel a job, select **Discard** or **Cancel** again within five seconds.
+On compact screens, open an entry for details and choose **Back** to return to the browser. To discard an offer or cancel a job, select **Discard** or **Cancel**, then **Confirm** within five seconds.
 
 Item deliveries use plain, unmodified stacks in your main inventory or hotbar. For fluids, enter the number of whole buckets in **Post Job**. Each full bucket supplies 1,000 mB and returns an empty bucket. Deliveries count toward the selected objective only. The server also tracks kills, mining, crafting and visits to specified destinations.
 
