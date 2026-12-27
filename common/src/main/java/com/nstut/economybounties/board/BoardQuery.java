@@ -18,7 +18,7 @@ public record BoardQuery(String tab, String search, String scope, String type, S
         Comparator<BoardSnapshot.OrderEntry> comparer = switch (sort) {
             case "Reward" -> Comparator.comparing(
                     (BoardSnapshot.OrderEntry o) -> moneyValue(o.reward())).reversed();
-            case "Time" -> Comparator.comparingLong(BoardSnapshot.OrderEntry::expiresAt);
+            case "Time" -> Comparator.comparingLong(o -> "RESTOCKING".equals(o.status()) ? o.restocksAt() : o.expiresAt());
             case "Item" -> Comparator.comparing(o -> o.item().substring(o.item().indexOf(':') + 1).toLowerCase(Locale.ROOT));
             default -> Comparator.comparingInt((BoardSnapshot.OrderEntry o) -> isReady(o) ? 0 : 1)
                     .thenComparing(Comparator.comparing(
@@ -51,7 +51,7 @@ public record BoardQuery(String tab, String search, String scope, String type, S
                     (BoardSnapshot.BountyEntry b) -> moneyValue(b.reward())).reversed();
             case "Progress" -> Comparator.comparingDouble(
                     (BoardSnapshot.BountyEntry b) -> bountyProgress(b)).reversed();
-            default -> Comparator.comparingLong(BoardSnapshot.BountyEntry::expiresAtEpochSecond);
+            default -> Comparator.comparingLong(b -> b.hasDeadline() ? b.expiresAtEpochSecond() : Long.MAX_VALUE);
         };
         return items.stream().filter(b -> query.isEmpty()
                 || (b.title() + " " + b.subtitle() + " " + b.description()

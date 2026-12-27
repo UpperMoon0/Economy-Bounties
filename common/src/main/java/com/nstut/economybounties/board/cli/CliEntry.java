@@ -103,9 +103,9 @@ record CliEntry(String key, OrderEntry order, BountyEntry job) {
         if (order != null) {
             lines.add(order.board() + " · " + order.scope() + " slot " + (order.slot() + 1) + " · " + order.rarity());
             lines.add(order.timer() + " · " + order.deadlineSeconds() + " s"
-                    + remaining("expires", order.expiresAt()) + remaining("restocks", order.restocksAt()));
+                    + ("RESTOCKING".equals(order.status()) ? remaining("restocks", order.restocksAt()) : remaining("expires", order.expiresAt())));
         } else {
-            lines.add(job.source() + " · " + job.subtitle() + remaining("expires", job.expiresAtEpochSecond()));
+            lines.add(job.source() + " · " + job.subtitle() + (job.hasDeadline() ? remaining("expires", job.expiresAtEpochSecond()) : ""));
             if (!job.description().isBlank()) lines.add(job.description());
             for (var o : job.objectives()) {
                 lines.add("#" + (o.index() + 1) + " " + o.type() + " " + o.target() + " "

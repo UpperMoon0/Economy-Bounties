@@ -11,6 +11,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoardPresentationTest {
     @Test
+    void timeSortUsesRefillAndCompletedJobsHaveNoDeadline() {
+        var next = new BoardSnapshot.OrderEntry("board", "PERSONAL", 0, "a", "Iron",
+                "minecraft:iron_ingot", 1, "1", "COMMON", "NONE", "RESTOCKING", 0, 500, 5, false, false, 0);
+        var later = new BoardSnapshot.OrderEntry("board", "PERSONAL", 1, "b", "Gold",
+                "minecraft:gold_ingot", 1, "1", "COMMON", "NONE", "RESTOCKING", 0, 100, 300, false, false, 0);
+        var query = new BoardQuery("Orders", "", "All", "All", "Restocking", "Time");
+        assertEquals(List.of(next, later), query.orders(List.of(later, next)));
+        assertFalse(new BountyEntry("id", "posted", "Test", "", "", "5", "COMPLETED",
+                100, List.of(), false, false, true).hasDeadline());
+    }
+
+    @Test
     void jobsMatchSpacedNamesAndRawIdentifiers() {
         var task = new ObjectiveEntry(0, "deliver_item", "minecraft:oak_log", 3, 0, true);
         var job = new BountyEntry("id", "posted", "Supplies", "", "", "5", "ACTIVE",

@@ -54,6 +54,13 @@ subprojects {
         sourceCompatibility = mc21 ? JavaVersion.VERSION_21 : JavaVersion.VERSION_17
         targetCompatibility = mc21 ? JavaVersion.VERSION_21 : JavaVersion.VERSION_17
     }
+    tasks.named('sourcesJar') {
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        from { rootProject.project(':common').sourceSets.main.allJava }
+        if (commonProject != project) {
+            from { commonProject.sourceSets.main.allJava }
+        }
+    }
     tasks.withType(JavaCompile).configureEach {
         options.release = mc21 ? 21 : 17
         options.encoding = 'UTF-8'

@@ -91,6 +91,10 @@ public record BoardSnapshot(
                     objectives, canAccept, canCancel, canClaim, icon, ownedByPlayer, false);
         }
 
+        public boolean hasDeadline() {
+            return expiresAtEpochSecond > 0 && ("OFFERED".equals(status) || "OPEN".equals(status) || "ACTIVE".equals(status));
+        }
+
         public ObjectiveEntry nextTask() {
             return objectives.stream().filter(o -> !o.complete()).findFirst()
                     .orElse(objectives.isEmpty() ? null : objectives.get(0));

@@ -199,6 +199,12 @@ public final class BountyBoardClient {
             tab.set(destination);
         }
 
+        // Funding packets use a stable envelope independent of search text or the last page visited.
+        private BoardRequest packet(BoardRequest request) {
+            return request.action() == BoardRequest.Action.CREATE_POSTED
+                    ? request.forSession(session, 0) : request.forSession(session, page).withQuery(query(tab.get()));
+        }
+
         private void send(BoardRequest request) {
             if (request.action() == BoardRequest.Action.REFRESH && posting.get()) return;
             if (pendingTab != null) {
@@ -221,7 +227,7 @@ public final class BountyBoardClient {
             confirmation = "";
             BoardQuery q = query(tab.get());
             if (!q.equals(remote.get().orElse(null))) page = 0;
-            var packet = request.forSession(session, page).withQuery(q);
+            var packet = packet(request);
             try {
                 BoardCodec.encodeRequest(packet);
                 BountyNetwork.sendRequest(packet);
@@ -957,6 +963,7 @@ public final class BountyBoardClient {
         }
 
         private UIComponent jobTime(BoardSnapshot.BountyEntry job) {
+            if (!job.hasDeadline()) return Ui.spacer().height(0);
             return centeredRow(mark(Mark.CLOCK), Ui.text(Signals.computed(() ->
                     countdown(job.expiresAtEpochSecond()))).nowrap().marquee().flex()).gap(3);
         }
@@ -1002,8 +1009,7 @@ public final class BountyBoardClient {
                             bounty.canClaim() ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL)
             ).gap(4));
             content.add(centeredRow(
-                    BoardUi.money(bounty.reward()).flex(), Ui.icon(new ItemStack(Items.CLOCK)).size(16),
-                    Ui.text(Signals.computed(() -> { clock.get(); return countdown(bounty.expiresAtEpochSecond()); })).nowrap().marquee()
+                    BoardUi.money(bounty.reward()).flex(), jobTime(bounty).width(63)
             ).gap(4));
             String source = bounty.ownedByPlayer() ? "My post"
                     : "posted".equals(bounty.source()) ? "Player-funded" : "System order";
@@ -1820,7 +1826,7 @@ public final class BountyBoardClient {
                 int max = maximumLevel();
                 if (min < 0) return invalidField(minLevel, tr("enter_a_minimum_level_from_0_to_2147483647"));
                 if (max < min) return invalidField(maxLevel, tr("maximum_level_must_be_at_least_the_minimum"));
-                BoardCodec.encodeRequest(BoardRequest.create(draft()).forSession(session, page));
+                BoardCodec.encodeRequest(packet(BoardRequest.create(draft())));
                 return true;
             } catch (IllegalArgumentException error) {
                 return invalidField(field, error.getMessage());
@@ -1882,7 +1888,7 @@ public final class BountyBoardClient {
             if (posting.get() || submission == null || lastDraft == null || !"pending".equals(composerStep.get())) return;
             try {
                 var request = BoardRequest.create(lastDraft, submission);
-                BoardCodec.encodeRequest(request.forSession(session, page));
+                BoardCodec.encodeRequest(packet(request));
                 posting.set(true);
                 notice.set(tr("checking_payment"));
                 send(request);
