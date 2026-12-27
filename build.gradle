@@ -34,6 +34,11 @@ allprojects {
 }
 
 subprojects {
+    if (!project.name.startsWith('common')) {
+        tasks.withType(ProcessResources).matching { it.name == 'processResources' }.configureEach {
+            from(rootProject.file('assets/economy-bounties-icon.png'))
+        }
+    }
     if (project.name in ['common', 'neoforge-26.1.2']) return
     apply plugin: 'dev.architectury.loom'
     apply plugin: 'architectury-plugin'

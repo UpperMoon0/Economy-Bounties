@@ -8,6 +8,7 @@
     "${mod_authors}"
   ],
   "license": "All Rights Reserved",
+  "icon": "economy-bounties-icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
