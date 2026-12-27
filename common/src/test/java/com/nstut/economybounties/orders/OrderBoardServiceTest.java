@@ -81,6 +81,17 @@ class OrderBoardServiceTest {
     }
 
     @Test
+    void rejectsUnaddressableBoardsAndUnregisteredItems() {
+        var board = config(OrderBoardDefinition.Scope.PERSONAL, OrderBoardDefinition.Timer.NONE, 1);
+        board.validateItems("minecraft:wheat"::equals);
+        assertThrows(IllegalArgumentException.class, () -> board.validateItems(id -> false));
+        assertThrows(IllegalArgumentException.class, () -> new OrderBoardDefinition(
+                NamespacedId.parse("m:" + "x".repeat(127)), board.scope(), board.slots(), board.restock(),
+                board.rotation(), true, board.activeFrom(), board.activeUntil(), board.minReward(),
+                board.maxReward(), board.inputs(), board.prizes()));
+    }
+
+    @Test
     void rarityCanMatchTheBuiltInOrderTag() {
         var board = config(OrderBoardDefinition.Scope.PERSONAL, OrderBoardDefinition.Timer.ACCEPT, 1, "Automatic_Order");
         var orders = new OrderBoardService(temp, 42, service(temp, new AtomicInteger()));

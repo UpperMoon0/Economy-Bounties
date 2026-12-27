@@ -60,6 +60,7 @@ public final class BountyDataReloadListener extends SimplePreparableReloadListen
                 .forEach((id, resource) -> {
                     try (Reader reader = resource.openAsReader()) {
                         OrderBoardDefinition value = orderCodec.decode(reader);
+                        value.validateItems(BountyDeliveryService::validItem);
                         if (boards.putIfAbsent(value.id(), value) != null)
                             throw new IllegalArgumentException("Duplicate order board " + value.id());
                     } catch (IOException error) {

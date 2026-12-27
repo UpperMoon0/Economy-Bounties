@@ -33,6 +33,8 @@ public record OrderBoardDefinition(
         Objects.requireNonNull(minReward); Objects.requireNonNull(maxReward);
         inputs = List.copyOf(Objects.requireNonNull(inputs));
         prizes = List.copyOf(Objects.requireNonNull(prizes));
+        if (id.toString().length() > com.nstut.economybounties.board.BoardRequest.MAX_IDENTIFIER_CHARS)
+            throw new IllegalArgumentException("Order board ID exceeds the board request limit: " + id);
         if (slots < 1 || slots > 12) throw new IllegalArgumentException("Order board requires 1..12 slots");
         if (restock.toSeconds() < 5 || restock.toSeconds() > 604800
                 || rotation.toSeconds() < 60 || rotation.toSeconds() > 2592000)
@@ -42,6 +44,13 @@ public record OrderBoardDefinition(
         if (activeUntil < activeFrom || minReward.signum() < 0
                 || maxReward.compareTo(minReward) < 0 || maxReward.compareTo(new BigDecimal("1000000")) > 0)
             throw new IllegalArgumentException("Invalid event or reward bounds");
+    }
+
+    public void validateItems(java.util.function.Predicate<String> registered) {
+        for (Input input : inputs) {
+            if (!registered.test(input.target()))
+                throw new IllegalArgumentException("Unknown or empty order item " + input.target() + " on " + id);
+        }
     }
 
     public boolean active(Instant now) {
@@ -77,7 +86,14 @@ public record OrderBoardDefinition(
                 throw new IllegalArgumentException("Invalid reward tier " + id);
         }
 
-        public boolean active(Instant now) {
+        public void validateItems(java.util.function.Predicate<String> registered) {
+        for (Input input : inputs) {
+            if (!registered.test(input.target()))
+                throw new IllegalArgumentException("Unknown or empty order item " + input.target() + " on " + id);
+        }
+    }
+
+    public boolean active(Instant now) {
             int hour = now.atOffset(ZoneOffset.UTC).getHour();
             return startHourUtc == endHourUtc || (startHourUtc < endHourUtc
                     ? hour >= startHourUtc && hour < endHourUtc

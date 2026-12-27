@@ -15,6 +15,8 @@ While browsing, the screen refreshes when a visible timer ends and normally ever
 
 ## Datapack configuration
 
+Keep the full board ID, including its namespace, within 128 characters. Every requested item must exist in the server registry and cannot be air. Reload rejects invalid pools before they can generate unusable offers.
+
 Place one JSON file under `data/<namespace>/order_boards/<name>.json`. Four bundled examples are under `common/src/main/resources/data/economy_bounties/order_boards`.
 
 ```json
