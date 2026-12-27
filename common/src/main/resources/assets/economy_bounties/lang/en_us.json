@@ -84,6 +84,8 @@
   "economy_bounties.board.from_0_01_to_1_000_000_000": "From 0.01 to 1,000,000,000",
   "economy_bounties.board.lifetime_minutes": "Lifetime (minutes)",
   "economy_bounties.board.add_objective": "+ Add",
+  "economy_bounties.board.public_rules": "Public ignores allowlists. Denials and level limits still apply.",
+  "economy_bounties.board.restricted_rules": "Choose players, groups or a progression group.",
   "economy_bounties.board.public_job": "Public job",
   "economy_bounties.board.hide_access_rules": "Hide access rules",
   "economy_bounties.board.access_rules": "Access rules",

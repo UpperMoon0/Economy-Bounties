@@ -1172,12 +1172,8 @@ public final class BountyBoardClient {
             }));
             fields.add(Ui.divider());
             fields.add(Ui.checkbox(tr("public_job"), publicAccess));
-            fields.add(Ui.component(() -> {
-                boolean open = publicAccess.get();
-                return List.of(Ui.node("public-help", Boolean.toString(open), () -> Ui.text(open
-                        ? "Public ignores allowlists. Denials and level limits still apply."
-                        : "Choose players, groups or a progression group.")));
-            }));
+            fields.add(Ui.text(Signals.computed(() -> publicAccess.get()
+                    ? tr("public_rules") : tr("restricted_rules"))));
             fields.add(Ui.switcher(advancedCreate)
                     .when(true, () -> BoardUi.button(tr("hide_access_rules"), () -> advancedCreate.set(false)).small())
                     .when(false, () -> BoardUi.button(tr("access_rules"), () -> advancedCreate.set(true)).small()));
