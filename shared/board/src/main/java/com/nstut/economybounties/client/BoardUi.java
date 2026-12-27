@@ -123,7 +123,7 @@ final class BoardUi {
     static UIComponent money(String amount) {
         // Preserve fractional rewards and unfinished edits verbatim across Economy versions.
         String value = amount == null || amount.isBlank() ? "0" : amount;
-        return Ui.row(coin(8), Ui.text(value).nowrap().ellipsis(true).flex())
+        return Ui.row(coin(8), Ui.text(value).nowrap().marquee().flex())
                 .align(Alignment.CENTER).gap(3).tooltip(value);
     }
 }

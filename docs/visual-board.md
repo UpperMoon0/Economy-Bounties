@@ -11,7 +11,7 @@ Use a placed board to open the menu. The hint follows the bound Use key. The com
 
 Use matching Bounties client and server builds for tracking and stock counts. The rescaled checkbox tick is in OpenUI-MC PR #30 and requires that build until published.
 
-1. Check dark and light themes at minimum GUI width, 480 units and full width. Verify keyboard navigation, filters, paging and empty lists.
+1. Check dark and light themes at minimum GUI width, 480 units and full width. Verify keyboard navigation, filters, paging and empty lists. Try a long job title and group name next to a short one. Watch both ends of each overflowing label scroll into view without moving the status, price or neighboring row. Descriptions should wrap.
 2. Check personal and shared orders with insufficient, exact and surplus stock. Compare both views. Cancel a discard confirmation by changing selection.
 3. Try partial delivery and a multi-task job. Pin it, close the screen, advance it, then reconnect. Check a second player cannot pin or deliver someone else's job.
 4. Edit each objective type, switch between public and restricted, and verify the preview. On an isolated test economy, verify review, interrupted submission, recovery and funding without duplicate charges.
