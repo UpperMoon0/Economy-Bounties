@@ -79,7 +79,7 @@ All commands below follow `/bounties post`.
 | `submit` | Validate the draft and request funding confirmation |
 | `reset` | Ask to discard the unfinished draft |
 
-Use namespaced targets such as `minecraft:stone`. The objective types are `deliver_item`, `deliver_fluid`, `craft_item`, `mine_block`, `kill_entity` and `visit_location`. Fluids use millibuckets in whole buckets of 1,000 mB. Visits take a dimension ID such as `minecraft:the_nether`. The Ender Dragon uses a separate death sequence and is unavailable for player jobs.
+Use namespaced targets such as `minecraft:stone`. The objective types are `deliver_item`, `deliver_fluid`, `craft_item`, `mine_block`, `kill_entity` and `visit_location`. Fluids use millibuckets in whole buckets of 1,000 mB. Visits take a dimension ID such as `minecraft:the_nether`. The Ender Dragon and armor stands bypass standard kill tracking and are unavailable for player jobs.
 
 ### Choose who can accept
 
