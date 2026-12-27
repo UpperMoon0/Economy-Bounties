@@ -207,7 +207,7 @@ public final class BountyDeliveryService {
         return key == null ? Items.AIR : BuiltInRegistries.ITEM.getOptional(key).orElse(Items.AIR);
     }
 
-    private static net.minecraft.world.item.Item bucket(String target) {
+    static net.minecraft.world.item.Item bucket(String target) {
         var key = parseKey(target);
         if (key == null) return Items.AIR;
         var fluid = BuiltInRegistries.FLUID.getOptional(key).orElse(null);

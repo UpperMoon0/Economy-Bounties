@@ -9,8 +9,8 @@ class BoardScreenLayoutTest {
     void playerJobsToolbarFitsAcrossGuiScales() {
         // Minecraft minimum, the wrap boundary and the 1920px screenshot at GUI scale 4.
         assertTrue(BoardBrowserLayout.wrapJobs(209));
-        assertTrue(BoardBrowserLayout.wrapJobs(352));
-        assertFalse(BoardBrowserLayout.wrapJobs(353));
+        assertTrue(BoardBrowserLayout.wrapJobs(338));
+        assertFalse(BoardBrowserLayout.wrapJobs(339));
         assertFalse(BoardBrowserLayout.wrapJobs(358));
         for (int width = 209; width <= 550; width++) {
             boolean wrap = BoardBrowserLayout.wrapJobs(width);

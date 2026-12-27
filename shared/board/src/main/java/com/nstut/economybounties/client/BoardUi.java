@@ -39,6 +39,51 @@ final class BoardUi {
         }
     }
 
+    // Eight-pixel marks keep controls readable without relying on font glyph coverage.
+    enum Mark {
+        SEARCH(60,66,66,66,60,6,3,1), GRID(119,119,119,0,119,119,119,0),
+        LIST(0,191,0,191,0,191,0,0), ARROW(0,8,4,254,254,4,8,0),
+        CHECK(0,1,3,6,140,216,112,32), LOCK(60,66,66,255,231,231,255,0),
+        PERSON(24,60,60,24,0,126,255,255), TEAM(102,102,0,102,255,255,0,0),
+        CLOCK(60,66,145,145,141,129,66,60), PIN(62,28,28,62,8,8,8,0),
+        STAR(8,8,62,127,62,54,34,0), PLUS(0,24,24,126,126,24,24,0),
+        CLOSE(0,66,36,24,24,36,66,0), BACK(0,16,32,127,127,32,16,0),
+        REFRESH(60,66,129,128,135,67,61,1), ALERT(24,24,24,24,24,0,24,0);
+        final int[] rows;
+        Mark(int... rows) { this.rows = rows; }
+    }
+
+    static UIComponent mark(Mark shape) {
+        class PixelIcon {
+            final IconWidget icon = IconWidget.custom(8, g -> {
+                int ink = color();
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x++)
+                        if ((shape.rows[y] & (128 >> x)) != 0) g.fill(x, y, x + 1, y + 1, ink);
+            });
+            int color() { return icon.theme().colors().onSurface(); }
+        }
+        return new PixelIcon().icon;
+    }
+
+    static ButtonWidget tool(String caption, Mark shape, Runnable action, boolean selected) {
+        var b = button(caption, action).content(mark(shape)).activeIndicator().height(18);
+        b.setActive(selected);
+        b.tooltip(caption);
+        return b;
+    }
+
+    static UIComponent meter(long value, long total) {
+        var row = Ui.row().gap(1);
+        int cells = total > 1 && total <= 12 ? (int) total : 1;
+        for (int i = 0; i < cells; i++) {
+            double ratio = cells > 1 ? (i < value ? 1 : 0)
+                    : total > 0 ? Math.min(1, Math.max(0, (double) value / total)) : 0;
+            row.child(Ui.progress(com.nstut.openui.state.Signals.of(ratio)).height(5).flex());
+        }
+        return row.height(5).tooltip(value + " / " + total);
+    }
+
     static UIComponent coin(int size) {
         return IconWidget.texture("economy", "textures/item/coin.png", 16, 16).size(size);
     }

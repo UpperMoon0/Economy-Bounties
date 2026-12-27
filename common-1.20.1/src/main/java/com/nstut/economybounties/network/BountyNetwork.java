@@ -36,6 +36,7 @@ public final class BountyNetwork {
     public static synchronized void registerClient() {
         if (clientRegistered) return;
         clientRegistered = true;
+        com.nstut.economybounties.client.BountyBoardClient.registerHint();
         NetworkManager.registerReceiver(NetworkManager.s2c(), SNAPSHOT, (buf, context) -> {
             String json = buf.readUtf(BoardCodec.MAX_JSON_CHARS);
             BoardSnapshot snapshot;

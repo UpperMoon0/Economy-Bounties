@@ -257,7 +257,7 @@ public final class BountyCli {
 
     private static List<String> help(String topic) {
         return switch (topic) {
-            case "" -> List.of("Bounties · /bounties <command> · Tab suggests available IDs",
+            case "" -> List.of("Use the board for the menu · /bounties <command> · Tab suggests available IDs",
                     "Browse · list, orders, jobs, posts, mine, generated, history [page] · /bounties help filters",
                     "Inspect · show <id> [page] · o- order, g- generated job, p- player post",
                     "Act · accept, fulfill, discard, deliver, claim, cancel · /bounties help actions",

@@ -13,6 +13,7 @@ ext.mod_version=p('mod_version'); ext.mod_group_id=p('maven_group'); ext.archive
 version=mod_version; group=mod_group_id
 
 sourceSets.main.resources.srcDir('../common/src/main/resources')
+sourceSets.main.java.srcDir('../shared/board/src/main/java')
 sourceSets.main.java.srcDir('../shared/minecraft-26plus/src/main/java')
 def commonSources = objects.sourceDirectorySet('commonSources','common sources'); commonSources.srcDir('../common/src/main/java'); sourceSets.main.java.source(commonSources)
 sourceSets.test.java.srcDir('../common/src/test/java')

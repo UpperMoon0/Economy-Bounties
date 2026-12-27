@@ -21,13 +21,15 @@ public final class BountyObjectiveEvents {
         if (registered) return;
         registered = true;
         PlayerEvent.PLAYER_JOIN.register(BountyDeliveryService::recover);
+        PlayerEvent.PLAYER_QUIT.register(player -> JobTracker.remove(player.getUUID()));
         // Resolve cancellable hooks only after the underlying world mutation.
         var confirmations = new java.util.ArrayDeque<Runnable>();
-        dev.architectury.event.events.common.LifecycleEvent.SERVER_STOPPED.register(server -> confirmations.clear());
+        dev.architectury.event.events.common.LifecycleEvent.SERVER_STOPPED.register(server -> { confirmations.clear(); JobTracker.clear(); });
         TickEvent.SERVER_POST.register(server -> {
             int pending = confirmations.size();
             while (pending-- > 0) confirmations.remove().run();
             EconomyBountiesRuntime.maintain();
+            JobTracker.tick(server);
         });
         EntityEvent.LIVING_DEATH.register((entity, source) -> {
             if (source.getEntity() instanceof ServerPlayer player) {

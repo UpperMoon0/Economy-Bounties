@@ -38,6 +38,7 @@ public final class BountyNetwork {
     public static synchronized void registerClient() {
         if (clientRegistered) return;
         clientRegistered = true;
+        com.nstut.economybounties.client.BountyBoardClient.registerHint();
         // Keep this client-only class reference out of common registration so a
         // dedicated server can load networking without resolving OpenUI/Minecraft client classes.
         clientReceiver = com.nstut.economybounties.client.BountyBoardClient::receive;

@@ -66,8 +66,23 @@ public record BoardSnapshot(
             boolean canCancel,
             boolean canClaim,
             String icon,
-            boolean ownedByPlayer
+            boolean ownedByPlayer, boolean pinned
     ) {
+        public BountyEntry(String id, String source, String title, String subtitle,
+                           String description, String reward, String status, long expiresAtEpochSecond,
+                           List<ObjectiveEntry> objectives, boolean canAccept, boolean canCancel,
+                           boolean canClaim, String icon, boolean ownedByPlayer) {
+            this(id, source, title, subtitle, description, reward, status, expiresAtEpochSecond,
+                    objectives, canAccept, canCancel, canClaim, icon, ownedByPlayer, false);
+        }
+
+        public ObjectiveEntry nextTask() {
+            return objectives.stream().filter(o -> !o.complete()).findFirst()
+                    .orElse(objectives.isEmpty() ? null : objectives.get(0));
+        }
+
+        public long completedTasks() { return objectives.stream().filter(ObjectiveEntry::complete).count(); }
+
         /** Keep existing tests and addon constructors source-compatible. */
         public BountyEntry(String id, String source, String title, String subtitle,
                            String description, String reward, String status,
@@ -97,8 +112,15 @@ public record BoardSnapshot(
             String target,
             long targetAmount,
             long progress,
-            boolean deliverable
+            boolean deliverable, Long inBag
     ) {
+        public ObjectiveEntry(int index, String type, String target, long targetAmount,
+                              long progress, boolean deliverable) {
+            this(index, type, target, targetAmount, progress, deliverable, null);
+        }
+
+        public boolean complete() { return progress >= targetAmount; }
+
         public ObjectiveEntry {
             if (index < 0) throw new IllegalArgumentException("objective index must be >= 0");
             type = requireText(type, "type");

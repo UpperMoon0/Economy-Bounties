@@ -61,7 +61,7 @@ public record BoardRequest(
         CANCEL_POSTED,
         CLAIM_POSTED,
         CREATE_POSTED,
-        DELIVER
+        DELIVER, PIN, UNPIN
     }
 
     public record CreateDraft(

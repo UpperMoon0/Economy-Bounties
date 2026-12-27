@@ -8,11 +8,11 @@ public final class BoardBrowserLayout {
     private BoardBrowserLayout() { }
 
     public static final int ADD_WIDTH = 22;
-    public static final int VIEW_WIDTH = 40 + 2 + 40;
+    public static final int VIEW_WIDTH = 22 + 2 + 22;
 
     /** Budget for the longer Player Jobs row, including all four gaps. */
     public static boolean wrapJobs(int width) {
-        return width < 88 + 75 + 70 + VIEW_WIDTH + ADD_WIDTH + 4 * 4;
+        return width < 110 + 75 + 70 + VIEW_WIDTH + ADD_WIDTH + 4 * 4;
     }
 
     public static boolean compact(int mainWidth, int contentHeight) {

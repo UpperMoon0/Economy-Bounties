@@ -1,5 +1,6 @@
 architectury { common rootProject.enabled_platforms_1211.split(',') }
 
+sourceSets.main.java.srcDir('../shared/board/src/main/java')
 sourceSets.main.java.srcDir('../shared/minecraft-common/src/main/java')
 sourceSets.test.java.srcDir('../shared/minecraft-common/src/test/java')
 

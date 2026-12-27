@@ -5,7 +5,6 @@ import com.nstut.economy.client.MarketClientPreferences;
 import com.nstut.economybounties.board.BoardRequest;
 import com.nstut.economybounties.board.BoardCodec;
 import com.nstut.economybounties.board.BoardBrowserLayout;
-import com.nstut.economybounties.board.BoardScreenKeyPolicy;
 import com.nstut.economybounties.board.BoardSnapshot;
 import com.nstut.economybounties.network.BountyNetwork;
 import com.nstut.openui.api.ButtonWidget;
@@ -13,7 +12,6 @@ import com.nstut.openui.api.HStack;
 import com.nstut.openui.controls.Badge;
 import com.nstut.openui.api.UIComponent;
 import com.nstut.openui.api.Ui;
-import com.nstut.openui.minecraft.UiScreen;
 import com.nstut.openui.layout.Alignment;
 import com.nstut.openui.layout.Justification;
 import com.nstut.openui.state.Computed;
@@ -26,6 +24,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.network.chat.Component;
 
 import com.nstut.economybounties.board.BoardQuery;
+import com.nstut.economybounties.client.BoardUi.Mark;
+import static com.nstut.economybounties.client.BoardUi.mark;
 import static com.nstut.economybounties.board.BoardQuery.*;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -35,6 +35,24 @@ import java.util.Locale;
 
 /** Client-only OpenUI board. It displays server snapshots and sends intent packets only. */
 public final class BountyBoardClient {
+    public static void registerHint() {
+        dev.architectury.event.events.client.ClientTickEvent.CLIENT_POST.register(BountyBoardClient::hint);
+    }
+
+    private static boolean lookingAtBoard;
+    private static void hint(Minecraft mc) {
+        boolean targeted = mc.level != null && mc.player != null && !mc.options.hideGui
+                && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                && mc.level.getBlockState(hit.getBlockPos()).getBlock()
+                    instanceof com.nstut.economybounties.minecraft.BountyBoardBlock;
+        if (targeted && !lookingAtBoard && mc.screen == null) {
+            mc.gui.setOverlayMessage(Component.literal("[").append(mc.options.keyUse.getTranslatedKeyMessage())
+                    .append("] Open bounty board"), false);
+        }
+        lookingAtBoard = targeted;
+    }
+
     private BountyBoardClient() { }
 
     public static void receive(BoardSnapshot snapshot) {
@@ -44,7 +62,7 @@ public final class BountyBoardClient {
                 && board.session.equals(snapshot.session())) board.apply(snapshot);
     }
 
-    private static final class BountyBoardScreen extends UiScreen {
+    private static final class BountyBoardScreen extends BoardScreen {
         private static final int MAX_OBJECTIVES = 16;
 
         private static String tr(String key) {
@@ -90,7 +108,9 @@ public final class BountyBoardClient {
         private final Signal<String> postedSelection = Signals.of("");
         private final Signal<Boolean> advancedCreate = Signals.of(false);
         private final Signal<Boolean> customIconEditor = Signals.of(false);
-        private final Signal<String> quickIcon = Signals.of("");
+        private final Signal<Integer> editingTask = Signals.of(0);
+        private record FieldError(Signal<String> field, String value, String message) {}
+        private final Signal<java.util.Optional<FieldError>> error = Signals.of(java.util.Optional.empty());
 
         private final Computed<List<BoardSnapshot.BountyEntry>> visibleContracts =
                 Signals.computed(() -> query("Generated").jobs(generated.get()));
@@ -183,7 +203,7 @@ public final class BountyBoardClient {
             var action = request.action();
             if (action == BoardRequest.Action.CANCEL_GENERATED || action == BoardRequest.Action.CANCEL_POSTED
                     || action == BoardRequest.Action.DISCARD_ORDER) {
-                String key = action + ":" + request.bountyId();
+                String key = action + ":" + request.bountySource() + ":" + request.bountyId();
                 if (!confirmation.equals(key) || refreshTicks > confirmUntil) {
                     confirmation = key;
                     confirmUntil = refreshTicks + 100;
@@ -250,7 +270,10 @@ public final class BountyBoardClient {
                 case "Generated" -> tr("no_accepted_jobs");
                 default -> tr("no_player_jobs");
             };
-            return Ui.card(Ui.column(Ui.heading(filtered ? tr("no_matches") : msg),
+            return Ui.card(Ui.column(centeredRow(
+                    Ui.icon(new ItemStack(filtered ? Items.SPYGLASS : postsTab ? Items.WRITABLE_BOOK
+                            : tab.get().equals("Orders") ? Items.CLOCK : Items.MAP)).size(16),
+                    Ui.heading(filtered ? tr("no_matches") : msg).flex()).gap(5),
                     centeredRow(filtered ? BoardUi.button(tr("clear_filters"), this::resetFilters).small()
                     : postsTab ? BoardUi.button(tr("post_job"), () -> switchTab("Create")).small()
                     : tab.get().equals("Orders") ? Ui.text(tr("check_back_later"))
@@ -327,30 +350,7 @@ public final class BountyBoardClient {
         private int orderBrowserHeight() { return contentHeight() - (mainWidth() < 340 ? 66 : 44); }
         private int bountyBrowserHeight() { return contentHeight() - (BoardBrowserLayout.wrapJobs(mainWidth()) ? 44 : 22); }
 
-        /**
-         * UiScreen has no inventory menu, so it does not close on the inventory
-         * key by default. Mirror Economy Market's focus/overlay ownership rule:
-         * E closes the board only when no text editor or modal owns the key.
-         * Escape continues through OpenUI's normal dismiss/close pipeline.
-         */
-        @Override
-        public boolean keyPressed(int key, int scanCode, int modifiers) {
-            boolean inventoryKey = Minecraft.getInstance().options.keyInventory.matches(key, scanCode);
-            if (!inventoryKey && boardShortcut(key, modifiers)) return true;
-            if (!inventoryKey) return super.keyPressed(key, scanCode, modifiers);
-            var ui = uiRuntime();
-            boolean typing = ui != null && ui.hasTextInputFocus();
-            boolean blocking = ui != null && ui.overlays().hasBlockingOverlay();
-            if (BoardScreenKeyPolicy.closeOnInventoryKey(inventoryKey, typing, blocking)) {
-                onClose();
-                return true;
-            }
-            if (ui != null) ui.keyPressed(key, scanCode, modifiers);
-            return true;
-        }
-
-
-        private boolean boardShortcut(int key, int modifiers) {
+        @Override boolean boardShortcut(int key, int modifiers) {
             var runtime = uiRuntime();
             if (runtime == null || runtime.hasTextInputFocus() || runtime.overlays().hasBlockingOverlay()
                     || modifiers != 0) return false;
@@ -426,11 +426,11 @@ public final class BountyBoardClient {
                         String label = pageLabel.get();
                         if (label.isEmpty() || !query(tab.get()).equals(remote.get().orElse(null))) return List.of();
                         return List.of(Ui.node("pager", label, () -> centeredRow(
-                                BoardUi.button("<", () -> turn(-1)).small().width(20),
+                                BoardUi.button("<", () -> turn(-1)).small().enabled(page > 0).width(20),
                                 Ui.text(label).nowrap().ellipsis(true).tooltip(label).flex(),
-                                BoardUi.button(">", () -> turn(1)).small().width(20)).gap(3)));
+                                BoardUi.button(">", () -> turn(1)).small().enabled(page + 1 < pages).width(20)).gap(3)));
                     }).maxWidth(94),
-                    BoardUi.button(tr("refresh"), () -> send(BoardRequest.refresh())).small()
+                    BoardUi.tool(tr("refresh"), Mark.REFRESH, () -> send(BoardRequest.refresh()), false).width(22)
             ).gap(4).height(18);
         }
 
@@ -444,7 +444,7 @@ public final class BountyBoardClient {
                     navButton(tr("my_jobs"), "Generated"),
                     navButton(tr("player_jobs"), "Posted"),
                     navButton(tr("post_job"), "Create"),
-                    height >= 218 ? sidebarOverview() : Ui.spacer().height(0),
+                    Ui.divider(),
                     Ui.spacer(), themeButton()
             ).gap(3).width(side).height(height);
             UIComponent main = Ui.column(
@@ -474,57 +474,34 @@ public final class BountyBoardClient {
                         if (job.id().equals(id))
                             return List.of(Ui.node("job", job.toString(), () -> bountyDetailPanel(job, contentHeight())));
                 }
-                return List.of(Ui.node("gone", "true", () -> Ui.text(tr("this_entry_is_no_longer_available"))));
+                return List.of(Ui.node("gone", "true", () -> centeredRow(mark(Mark.ALERT), Ui.text(tr("this_entry_is_no_longer_available")).flex()).gap(4)));
             }).height(contentHeight()).fillWidth();
         }
 
         private UIComponent navButton(String caption, String destination) {
             return Ui.component(() -> {
                 String selected = tab.get();
-                return List.of(Ui.node("nav", destination + selected, () -> {
+                int count = switch (destination) {
+                    case "Orders" -> offerCount.get();
+                    case "Generated" -> jobCount.get();
+                    case "Posted" -> postCount.get();
+                    default -> -1;
+                };
+                return List.of(Ui.node("nav", destination + selected + count, () -> {
+                    var row = centeredRow(Ui.spacer().width(3),
+                            Ui.text(caption).nowrap().ellipsis(true).flex()).gap(2);
+                    String value = String.valueOf(count);
+                    var font = Minecraft.getInstance().font;
+                    if (count >= 0 && font.width(caption) + font.width(value) + 17 <= sideWidth())
+                        row.child(Ui.text(value).nowrap());
                     var button = BoardUi.button(caption, () -> switchTab(destination))
-                            .secondary().alignLeft().activeIndicator().height(18);
+                            .content(row).activeIndicator().height(18);
                     button.setActive(destination.equals(selected));
-                    return button;
+                    return button.tooltip(count < 0 ? caption : caption + " · " + value);
                 }));
             }).width(sideWidth()).height(18);
         }
 
-        private UIComponent sidebarOverview() {
-            return Ui.component(() -> {
-                long available = offerCount.get();
-                int jobs = jobCount.get(), community = postCount.get();
-                return List.of(Ui.node("sidebar-overview",
-                        available + ":" + jobs + ":" + community,
-                        () -> Ui.card(Ui.column(
-                                centeredRow(Ui.icon(new ItemStack(Items.MAP)).size(16),
-                                        Ui.text(tr("board")).nowrap()).gap(3),
-                                Ui.divider(),
-                                overviewCount(tr("offers"), available),
-                                overviewCount(tr("jobs"), jobs),
-                                overviewCount(tr("posts"), community)
-                        ).gap(3)).padding(4).elevated(false)));
-            }).height(76).width(sideWidth());
-        }
-
-        private UIComponent overviewCount(String label, long value) {
-            return centeredRow(Ui.text(label).nowrap().ellipsis(true).flex(),
-                    Ui.badge(Component.literal(String.valueOf(value)),
-                            Badge.Variant.NEUTRAL)).gap(3);
-        }
-
-        private static String bountyIcon(BoardSnapshot.BountyEntry b) {
-            if (b.icon() != null && !b.icon().isBlank()
-                    && !b.icon().equals("minecraft:paper")) return b.icon();
-            if (b.objectives().isEmpty()) return "minecraft:paper";
-            BoardSnapshot.ObjectiveEntry task = b.objectives().get(0);
-            if (task.type().endsWith(":kill_entity")) return "minecraft:iron_sword";
-            if (task.type().endsWith(":visit_location")) return "minecraft:compass";
-            if (task.type().endsWith(":deliver_fluid")) return "minecraft:bucket";
-            if (task.type().endsWith(":craft_item")) return "minecraft:crafting_table";
-            if (task.type().endsWith(":mine_block")) return "minecraft:iron_pickaxe";
-            return task.target();
-        }
         /**
          * Automatic orders are a curated, server-owned storefront. No manual Roll
          * button is needed. A slot is locked on acceptance before a bounty grant.
@@ -536,7 +513,7 @@ public final class BountyBoardClient {
             // tile at high GUI scale, despite the button saying "Grid".
             UIComponent body = Ui.component(() -> {
                 String mode = orderView.get();
-                if (loading()) return List.of(Ui.node("loading", "orders", () -> Ui.text(tr("updating"))));
+                if (loading()) return List.of(Ui.node("loading", "orders", () -> centeredRow(mark(Mark.REFRESH), Ui.text(tr("updating"))).gap(4)));
                 if (visibleOrders.get().isEmpty())
                     return List.of(Ui.node("empty", query("Orders").toString(), () -> empty(panelHeight)));
                 return List.of(Ui.node("orders-browser-layout", mode,
@@ -546,7 +523,7 @@ public final class BountyBoardClient {
             if (mainWidth() < 340) {
                 int half = (mainWidth() - 3) / 2;
                 return Ui.column(
-                        centeredRow(Ui.textField(orderSearch).maxLength(128).placeholder(tr("search")).flex(), viewToggle(orderView)).gap(3).height(18),
+                        centeredRow(searchField(orderSearch, tr("search")), viewToggle(orderView)).gap(3).height(18),
                         centeredRow(Ui.select(orderScope).option(tr("all"), "All").option(tr("personal"), "Personal")
                                 .option(tr("global"), "Global").width(half),
                                 Ui.select(orderType).option(tr("all_types"), "All").option(tr("normal"),"Normal")
@@ -560,8 +537,7 @@ public final class BountyBoardClient {
             }
             return Ui.column(
                     centeredRow(
-                            Ui.textField(orderSearch).maxLength(128).placeholder(tr("search_item_or_order"))
-                                    .flex(),
+                            searchField(orderSearch, tr("search_item_or_order")),
                             Ui.select(orderScope).option(tr("all_scopes"), "All").option(tr("personal"), "Personal")
                                     .option(tr("global"), "Global").width(92),
                             Ui.select(orderType).option(tr("all_types"), "All").option(tr("normal"), "Normal")
@@ -590,7 +566,7 @@ public final class BountyBoardClient {
                     ? Ui.virtualGrid(orderRows, this::orderGridCard)
                             .key(row -> orderKey(row.order()))
                             .minCellWidth(BoardBrowserLayout.gridCellMinWidth(browserWidth))
-                            .cellHeight(72).gap(4)
+                            .cellHeight(88).gap(4)
                             .height(panelHeight).width(browserWidth)
                     : Ui.list(orderRows, this::orderListRow)
                             .key(row -> orderKey(row.order()))
@@ -618,38 +594,47 @@ public final class BountyBoardClient {
             detail.set(compact());
         }
 
-        /** Genuine compact grid tile. Expanded text/actions stay in details. */
+        private static UIComponent line(String text) {
+            return Ui.text(text).nowrap().ellipsis(true).tooltip(text);
+        }
+
+        private static UIComponent scope(BoardSnapshot.OrderEntry o) {
+            return mark(o.scope().equals("SHARED") ? Mark.TEAM : Mark.PERSON)
+                    .tooltip(compactScope(o.scope()));
+        }
+
         private UIComponent orderGridCard(OrderRow row) {
-            BoardSnapshot.OrderEntry o = row.order();
-            double ratio = o.quantity() <= 0 ? 0
-                    : Math.min(1.0, o.inInventory() / (double) o.quantity());
+            var o = row.order();
+            String name = readableItem(o.item());
+            String stock = "Bag " + o.inInventory() + "/" + o.quantity();
             return Ui.card(Ui.column(
-                    centeredRow(OrderItemIcons.icon(o.item()),
-                            Ui.text(o.quantity() + " " + readableItem(o.item()))
-                                    .nowrap().ellipsis(true).tooltip(o.title()).flex()).gap(3),
-                    centeredRow(BoardUi.money(o.reward()).flex(),
-                            Ui.text(compactRarity(o.rarity())).nowrap().ellipsis(true)
-                                    .maxWidth(46).tooltip(compactRarity(o.rarity()))).gap(2),
-                    centeredRow(Ui.text(compactScope(o.scope()) + (o.special() ? " ★" : ""))
-                                    .nowrap().ellipsis(true).flex(),
-                            Ui.text(o.inInventory() + "/" + o.quantity())
-                                    .nowrap().ellipsis(true).tooltip(o.inInventory() + "/" + o.quantity())).gap(2),
-                    Ui.progress(Signals.of(ratio)).height(5),
-                    Ui.text(Signals.computed(() -> shortOrderTime(o))).nowrap().ellipsis(true)
-            ).gap(2)).padding(3).selected(row.selected()).elevated(false)
+                    centeredRow(OrderItemIcons.icon(o.item()).tooltip(name), line("×" + o.quantity()).flex(),
+                            scope(o), o.special() ? mark(Mark.STAR).tooltip("Special") : Ui.spacer().width(0)).gap(2),
+                    line(name),
+                    centeredRow(mark(Mark.ARROW), BoardUi.money(o.reward()).flex()).gap(3),
+                    o.canAccept() ? BoardUi.meter(o.inInventory(), o.quantity()) : Ui.divider(),
+                    centeredRow(mark(isReady(o) ? Mark.CHECK : o.canAccept() ? Mark.SEARCH : Mark.LOCK),
+                            line(o.canAccept() ? stock : shortStatus(o.status())).flex()).gap(3),
+                    orderClock(o)
+            ).gap(2)).padding(4).selected(row.selected()).elevated(false)
                     .onClick(() -> chooseOrder(o));
         }
 
+        private UIComponent orderClock(BoardSnapshot.OrderEntry o) {
+            return centeredRow(mark(Mark.CLOCK), Ui.text(Signals.computed(() -> shortOrderTime(o)))
+                    .nowrap().ellipsis(true).flex()).gap(3);
+        }
+
         private UIComponent orderListRow(OrderRow row) {
-            BoardSnapshot.OrderEntry o = row.order();
-            return Ui.card(centeredRow(OrderItemIcons.icon(o.item()),
-                    Ui.column(
-                            Ui.text(o.quantity() + " " + readableItem(o.item())).nowrap().ellipsis(true).tooltip(o.title()),
-                            centeredRow(BoardUi.money(o.reward()).flex(),
-                                    Ui.text(compactScope(o.scope()) + (o.special() ? " *" : ""))).gap(3),
-                            Ui.text(Signals.computed(() -> shortOrderTime(o))).nowrap().ellipsis(true)
-                    ).gap(3).flex()
-            ).gap(5)).padding(4).selected(row.selected()).elevated(false)
+            var o = row.order();
+            return Ui.card(Ui.column(
+                    centeredRow(OrderItemIcons.icon(o.item()), line(o.quantity() + " × " + readableItem(o.item())).flex(),
+                            mark(Mark.ARROW), BoardUi.money(o.reward()).width(65)).gap(3),
+                    centeredRow(scope(o), o.special() ? mark(Mark.STAR) : Ui.spacer().width(0),
+                            line(o.canAccept() ? o.inInventory() + "/" + o.quantity() + " in bag"
+                                    : shortStatus(o.status())).flex(), orderClock(o).width(76)).gap(3),
+                    o.canAccept() ? BoardUi.meter(o.inInventory(), o.quantity()) : Ui.divider()
+            ).gap(3)).padding(4).selected(row.selected()).elevated(false)
                     .onClick(() -> chooseOrder(o));
         }
 
@@ -684,56 +669,45 @@ public final class BountyBoardClient {
         }
 
         private String shortOrderTime(BoardSnapshot.OrderEntry order) {
-            if (!order.canAccept()) return shortStatus(order.status());
-            return (isReady(order) ? "Ready " : "Open ") + countdown(order.expiresAt());
+            if ("RESTOCKING".equals(order.status())) return "Refill " + countdown(order.restocksAt());
+            if (!order.canAccept()) return "Unavailable";
+            if (order.expiresAt() <= 0 || order.expiresAt() == Long.MAX_VALUE) return "No deadline";
+            return ("OFFER".equals(order.timer()) ? "Rush " : "Ends ") + countdown(order.expiresAt());
         }
 
         private UIComponent orderDetails(BoardSnapshot.OrderEntry order, int height) {
             List<UIComponent> content = new ArrayList<>();
-            content.add(centeredRow(
-                    OrderItemIcons.icon(order.item()).size(25),
-                    Ui.column(
-                            Ui.heading(order.title()).nowrap().ellipsis(true).tooltip(order.title()),
-                            Ui.text(readableItem(order.item())).nowrap().ellipsis(true)
-                    ).gap(3).flex()
-            ).gap(6));
-            content.add(Ui.text(compactScope(order.scope()) + " · "
-                    + compactRarity(order.rarity()) + (order.special() ? " ★ Special" : ""))
-                    .nowrap().ellipsis(true));
-            if (order.canAccept()) {
-                content.add(Ui.divider());
-                content.add(centeredRow(
-                        OrderItemIcons.icon(order.item()),
-                        Ui.heading("Need " + order.quantity()).nowrap().ellipsis(true).flex(),
-                        Ui.badge(Component.literal(order.inInventory() + "/" + order.quantity()),
-                                isReady(order) ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL)
-                ).gap(3));
-                double ratio = order.quantity() <= 0 ? 0
-                        : Math.max(0, Math.min(1, order.inInventory() / (double) order.quantity()));
-                content.add(Ui.progress(Signals.of(ratio)).height(7).fillWidth());
-                content.add(Ui.text(isReady(order) ? tr("ready_to_deliver")
-                        : "Missing " + Math.max(0, order.quantity() - order.inInventory()) + " items"));
-            } else {
-                content.add(Ui.text(shortStatus(order.status())));
-            }
+            content.add(Ui.heading(order.title()).nowrap().ellipsis(true).tooltip(order.title()));
+            content.add(centeredRow(scope(order), line(compactScope(order.scope())).flex(),
+                    Ui.badge(Component.literal((order.special() ? "★ " : "") + compactRarity(order.rarity())),
+                            rarityColor(order.rarity()))).gap(4));
             content.add(Ui.divider());
-            content.add(BoardUi.money(order.reward()));
-            if (isReady(order)) content.add(Ui.text(tr("fulfill_uses_plain_items_and_pays_now_accept")));
-            content.add(Ui.text(Signals.computed(() -> { clock.get(); return orderTime(order); })));
+            content.add(centeredRow(OrderItemIcons.icon(order.item()),
+                    line(order.quantity() + " × " + readableItem(order.item())).flex(),
+                    mark(Mark.ARROW), BoardUi.money(order.reward()).width(68)).gap(3));
+            if (order.canAccept()) {
+                content.add(BoardUi.meter(order.inInventory(), order.quantity()));
+                content.add(centeredRow(mark(isReady(order) ? Mark.CHECK : Mark.SEARCH),
+                        line(order.inInventory() + " in bag").flex(),
+                        line(isReady(order) ? "Ready" : (order.quantity() - order.inInventory()) + " missing").flex()).gap(4));
+                if (isReady(order)) content.add(Ui.text("Deliver spends " + order.quantity()
+                        + " plain items now. Accept saves the order for later."));
+            }
+            content.add(centeredRow(mark(Mark.CLOCK),
+                    Ui.text(Signals.computed(() -> orderTime(order))).flex()).gap(4));
+            if (order.canAccept() && order.canDiscard()) content.add(centeredRow(
+                    destructive(tr("discard"), BoardRequest.order(BoardRequest.Action.DISCARD_ORDER,
+                            order.board(), order.slot(), order.offerId()), "Remove this offer?")));
 
             List<UIComponent> actions = new ArrayList<>();
             if (order.canAccept()) {
-                if (isReady(order)) actions.add(BoardUi.button(tr("fulfill"), () ->
+                if (isReady(order)) actions.add(BoardUi.button("Deliver now", () ->
                         send(BoardRequest.order(
                                 BoardRequest.Action.FULFILL_ORDER, order.board(), order.slot(),
                                 order.offerId()))).success().small());
-                actions.add(BoardUi.button(tr("accept"), () -> send(BoardRequest.order(
+                actions.add(BoardUi.button(isReady(order) ? "Accept later" : tr("accept"), () -> send(BoardRequest.order(
                         BoardRequest.Action.ACCEPT_ORDER, order.board(), order.slot(), order.offerId())))
                         .primary().small());
-                if (order.canDiscard()) actions.add(BoardUi.button(tr("discard"), () ->
-                        send(BoardRequest.order(
-                                BoardRequest.Action.DISCARD_ORDER, order.board(), order.slot(),
-                                order.offerId()))).secondary().small());
             } else if ("TAKEN".equals(order.status())) {
                 actions.add(BoardUi.button(tr("my_jobs"), () -> switchTab("Generated")).primary().small());
             }
@@ -751,6 +725,7 @@ public final class BountyBoardClient {
 
         private static String readableItem(String id) {
             if (id == null || id.isBlank()) return "items";
+            if (OrderItemIcons.known(id)) return OrderItemIcons.name(id);
             String value = id.substring(id.indexOf(':') + 1).replace('_', ' ').trim();
             if (value.isEmpty()) return id;
             return Character.toUpperCase(value.charAt(0)) + value.substring(1);
@@ -770,7 +745,8 @@ public final class BountyBoardClient {
                 return "Next order in " + formatTime(restock);
             }
             return switch (order.timer()) {
-                case "NONE" -> "Refreshes in " + formatTime(Math.max(0, remaining)) + " | No delivery deadline";
+                case "NONE" -> order.expiresAt() == Long.MAX_VALUE || order.expiresAt() <= 0 ? "No deadline"
+                        : "Refresh in " + formatTime(Math.max(0, remaining)) + " · No delivery limit";
                 case "ACCEPT" -> "Accept in " + formatTime(Math.max(0, remaining))
                         + " | Deliver within " + formatTime(order.deadlineSeconds());
                 default -> remaining > 0 ? "Rush: " + formatTime(remaining) + " left"
@@ -854,12 +830,12 @@ public final class BountyBoardClient {
             UIComponent sortFilter = Ui.select(sort).option(tr("expiry"), "Expiry")
                     .option(tr("reward"), "Reward").option(tr("progress"), "Progress").width(70);
             boolean wrap = BoardBrowserLayout.wrapJobs(mainWidth());
-            UIComponent field = Ui.textField(search).maxLength(128).placeholder(
+            UIComponent field = searchField(search,
                     mainWidth() < 400 ? tr("search") : postedTab
-                            ? tr("search_player_bounties") : tr("search_accepted_jobs")).flex();
+                            ? tr("search_player_bounties") : tr("search_accepted_jobs"));
             HStack row = wrap ? centeredRow(field, viewToggle(view))
                     : centeredRow(field, statusFilter, sortFilter, viewToggle(view));
-            if (postedTab) row.child(BoardUi.button("+", () -> switchTab("Create")).primary().small()
+            if (postedTab) row.child(BoardUi.tool(tr("post_job"), Mark.PLUS, () -> switchTab("Create"), false)
                     .width(BoardBrowserLayout.ADD_WIDTH).tooltip(tr("post_job")));
             row.gap(4).height(18);
             if (!wrap) return row;
@@ -868,15 +844,23 @@ public final class BountyBoardClient {
         }
 
         private UIComponent viewToggle(Signal<String> view) {
-            return Ui.switcher(view)
-                    .when("Grid", () -> centeredRow(
-                            BoardUi.button(tr("grid"), () -> view.set("Grid")).primary().small().width(40),
-                            BoardUi.button(tr("list"), () -> view.set("List")).small().width(40)
-                    ).gap(2))
-                    .when("List", () -> centeredRow(
-                            BoardUi.button(tr("grid"), () -> view.set("Grid")).small().width(40),
-                            BoardUi.button(tr("list"), () -> view.set("List")).primary().small().width(40)
-                    ).gap(2)).width(BoardBrowserLayout.VIEW_WIDTH).height(16);
+            return Ui.component(() -> {
+                String selected = view.get();
+                return List.of(Ui.node("display", selected, () -> centeredRow(
+                        BoardUi.tool(tr("grid"), Mark.GRID, () -> view.set("Grid"), selected.equals("Grid")).width(22),
+                        BoardUi.tool(tr("list"), Mark.LIST, () -> view.set("List"), selected.equals("List")).width(22)
+                ).gap(2)));
+            }).width(BoardBrowserLayout.VIEW_WIDTH).height(18);
+        }
+
+        private UIComponent searchField(Signal<String> search, String hint) {
+            return centeredRow(mark(Mark.SEARCH), Ui.textField(search).maxLength(128).placeholder(hint).flex(),
+                    Ui.component(() -> {
+                        boolean active = !search.get().isBlank();
+                        return List.of(Ui.node("reset", String.valueOf(active), () -> active
+                                ? BoardUi.tool(tr("clear_filters"), Mark.CLOSE, this::resetFilters, false)
+                                : Ui.spacer().width(0)));
+                    }).maxWidth(18)).gap(2).flex();
         }
 
         private UIComponent bountyBrowser(
@@ -885,7 +869,7 @@ public final class BountyBoardClient {
                 Signal<String> selectedId, Signal<String> view,
                 int height, boolean postedTab) {
             return Ui.component(() -> {
-                if (loading()) return List.of(Ui.node("loading", "jobs", () -> Ui.text(tr("updating"))));
+                if (loading()) return List.of(Ui.node("loading", "jobs", () -> centeredRow(mark(Mark.REFRESH), Ui.text(tr("updating"))).gap(4)));
                 if (filtered.get().isEmpty())
                     return List.of(Ui.node("empty", query(tab.get()).toString(), () -> empty(height)));
                 return List.of(Ui.node("browser", tab.get(), () ->
@@ -902,9 +886,9 @@ public final class BountyBoardClient {
             UIComponent browse = Ui.switcher(view)
                     .when("Grid", () -> Ui.virtualGrid(rows, this::bountyGridCard)
                             .key(row -> row.bounty().id()).minCellWidth(96)
-                            .cellHeight(79).gap(4).height(height).width(browserWidth))
+                            .cellHeight(89).gap(4).height(height).width(browserWidth))
                     .when("List", () -> Ui.list(rows, this::bountyListRow)
-                            .key(row -> row.bounty().id()).itemHeight(47).gap(4)
+                            .key(row -> row.bounty().id()).itemHeight(60).gap(4)
                             .height(height).width(browserWidth));
 
             UIComponent detail = Ui.component(() -> {
@@ -921,35 +905,56 @@ public final class BountyBoardClient {
             return compact() ? pane : centeredRow(pane, detail).gap(6).height(height);
         }
 
+        private static UIComponent taskArt(BoardSnapshot.BountyEntry job) {
+            var task = job.nextTask();
+            return task == null ? OrderItemIcons.icon(job.icon()) : objectiveIcon(task.type(), task.target());
+        }
+
+        private static String jobState(BoardSnapshot.BountyEntry job) {
+            if (job.canClaim()) return "Claim";
+            if (job.ownedByPlayer()) return "Mine · " + job.status().toLowerCase(Locale.ROOT);
+            return job.pinned() ? "Pinned" : job.status().toLowerCase(Locale.ROOT);
+        }
+
+        private static UIComponent jobMeter(BoardSnapshot.BountyEntry job) {
+            var task = job.nextTask();
+            return task != null && job.objectives().size() == 1
+                    ? BoardUi.meter(task.progress(), task.targetAmount())
+                    : BoardUi.meter(job.completedTasks(), job.objectives().size());
+        }
+
+        private static String jobStep(BoardSnapshot.BountyEntry job) {
+            var t = job.nextTask();
+            if (t == null) return jobState(job);
+            return (job.objectives().size() > 1 ? job.completedTasks() + "/" + job.objectives().size() + " tasks"
+                    : t.progress() + "/" + t.targetAmount()) + " · " + readableItem(t.target());
+        }
+
+        private UIComponent jobTime(BoardSnapshot.BountyEntry job) {
+            return centeredRow(mark(Mark.CLOCK), Ui.text(Signals.computed(() ->
+                    countdown(job.expiresAtEpochSecond()))).nowrap().ellipsis(true).flex()).gap(3);
+        }
+
         private UIComponent bountyGridCard(BountyRow row) {
-            BoardSnapshot.BountyEntry b = row.bounty();
+            var b = row.bounty();
             return Ui.card(Ui.column(
-                    centeredRow(OrderItemIcons.icon(bountyIcon(b)),
-                            Ui.text(b.title()).nowrap().ellipsis(true).tooltip(b.title()).flex()).gap(4),
-                    BoardUi.money(b.reward()),
-                    centeredRow(
-                            Ui.text(b.status()).nowrap().ellipsis(true).flex().tooltip(b.status()),
-                            Ui.text(b.ownedByPlayer() ? "Mine" : " ").nowrap()
-                    ).gap(2),
-                    Ui.progress(Signals.of(bountyProgress(b))).height(6),
-                    Ui.text(Signals.computed(() -> { clock.get(); return "Due " + countdown(b.expiresAtEpochSecond()); }))
-                            .nowrap().ellipsis(true)
-            ).gap(3)).padding(4).elevated(false).selected(row.selected())
-                    .onClick(() -> selectBounty(b));
+                    centeredRow(taskArt(b), line(b.title()).flex()).gap(3),
+                    centeredRow(mark(b.canClaim() ? Mark.CHECK : b.pinned() ? Mark.PIN : Mark.PERSON),
+                            line(jobState(b)).flex()).gap(3),
+                    line(jobStep(b)), jobMeter(b),
+                    BoardUi.money(b.reward()), jobTime(b)
+            ).gap(2)).padding(4).elevated(false).selected(row.selected()).onClick(() -> selectBounty(b));
         }
 
         private UIComponent bountyListRow(BountyRow row) {
-            BoardSnapshot.BountyEntry b = row.bounty();
-            return Ui.card(centeredRow(
-                    OrderItemIcons.icon(bountyIcon(b)),
-                    Ui.column(
-                            Ui.text(b.title()).nowrap().ellipsis(true).tooltip(b.title()),
-                            centeredRow(BoardUi.money(b.reward()).flex(),
-                                    Ui.text(b.status()).nowrap().ellipsis(true)).gap(4),
-                            Ui.text(Signals.computed(() -> countdown(b.expiresAtEpochSecond()))).nowrap().ellipsis(true)
-                    ).gap(4).flex()
-            ).gap(5)).padding(4).elevated(false).selected(row.selected())
-                    .onClick(() -> selectBounty(b));
+            var b = row.bounty();
+            return Ui.card(Ui.column(
+                    centeredRow(taskArt(b), line(b.title()).flex(), BoardUi.money(b.reward()).width(64)).gap(4),
+                    centeredRow(line(jobStep(b)).flex(), jobTime(b).width(63)).gap(4),
+                    jobMeter(b),
+                    centeredRow(mark(b.canClaim() ? Mark.CHECK : b.pinned() ? Mark.PIN : Mark.PERSON),
+                            line(jobState(b)).flex(), line(b.subtitle()).flex()).gap(3)
+            ).gap(2)).padding(4).elevated(false).selected(row.selected()).onClick(() -> selectBounty(b));
         }
 
         private void selectBounty(BoardSnapshot.BountyEntry bounty) {
@@ -963,28 +968,27 @@ public final class BountyBoardClient {
         private UIComponent bountyDetailPanel(BoardSnapshot.BountyEntry bounty, int height) {
             List<UIComponent> content = new ArrayList<>();
             content.add(centeredRow(
-                    OrderItemIcons.icon(bountyIcon(bounty)).size(25),
-                    Ui.column(
-                            Ui.heading(bounty.title()).nowrap().ellipsis(true).tooltip(bounty.title()),
-                            Ui.text(bounty.source().equals("posted")
-                                    ? "Player-funded" : "System order").nowrap()
-                    ).gap(3).flex()
-            ).gap(6));
-            content.add(centeredRow(
+                    "minecraft:paper".equals(bounty.icon()) ? taskArt(bounty) : OrderItemIcons.icon(bounty.icon()),
+                    Ui.heading(bounty.title()).nowrap().ellipsis(true).tooltip(bounty.title()).flex(),
                     Ui.badge(Component.literal(bounty.status()),
-                            bounty.canClaim() ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL),
-                    bounty.ownedByPlayer()
-                            ? Ui.badge(Component.literal("Mine"), Badge.Variant.PRIMARY)
-                            : Ui.spacer()
-            ).gap(3));
+                            bounty.canClaim() ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL)
+            ).gap(4));
             content.add(centeredRow(
                     BoardUi.money(bounty.reward()).flex(), Ui.icon(new ItemStack(Items.CLOCK)).size(16),
                     Ui.text(Signals.computed(() -> { clock.get(); return countdown(bounty.expiresAtEpochSecond()); })).nowrap().ellipsis(true)
             ).gap(4));
-            if (!bounty.subtitle().isBlank()) content.add(
-                    Ui.text(bounty.subtitle()).nowrap().ellipsis(true).tooltip(bounty.subtitle()));
-            if (!bounty.description().isBlank()) content.add(
-                    Ui.text(bounty.description()));
+            String source = bounty.ownedByPlayer() ? "My post"
+                    : "posted".equals(bounty.source()) ? "Player-funded" : "System order";
+            var identity = centeredRow(line(bounty.subtitle().isBlank() ? source
+                    : source + " · " + bounty.subtitle()).flex()).gap(3);
+            if ("ACTIVE".equals(bounty.status()) && !bounty.ownedByPlayer()) {
+                identity.child(mark(Mark.PIN)).child(
+                        BoardUi.button(bounty.pinned() ? "Unpin" : "Pin", () -> send(
+                                new BoardRequest(bounty.pinned() ? BoardRequest.Action.UNPIN : BoardRequest.Action.PIN,
+                                        bounty.id(), bounty.source(), "", "", "", -1, null))).small()
+                                .tooltip("Show progress above the hotbar when it changes"));
+            }
+            content.add(identity);
             content.add(Ui.divider());
             content.add(centeredRow(Ui.icon(new ItemStack(Items.CHEST)).size(18),
                     Ui.heading(tr("objectives")), Ui.spacer(),
@@ -1000,18 +1004,30 @@ public final class BountyBoardClient {
                 long remaining = Math.max(0, objective.targetAmount() - objective.progress());
                 if (remaining > 0 && objective.type().endsWith(":deliver_fluid"))
                     pieces.add(Ui.text("Bring " + remaining / 1000 + " more full buckets. Empty buckets are returned."));
+                pieces.add(BoardUi.meter(objective.progress(), objective.targetAmount()));
+                if (objective.inBag() != null && objective.deliverable()) {
+                    String unit = objective.type().endsWith(":deliver_fluid") ? " mB" : "";
+                    pieces.add(centeredRow(Ui.icon(new ItemStack(Items.BUNDLE)).size(16),
+                            Ui.text(objective.inBag() + unit + " in bag · " + objective.progress() + unit
+                                    + " delivered").flex()).gap(3));
+                }
                 if (objective.deliverable())
-                    pieces.add(Ui.text(tr("deliver_uses_up_to_the_remaining_amount_from")));
-                double ratio = objective.targetAmount() <= 0 ? 0
-                        : Math.max(0, Math.min(1, objective.progress() /
-                                (double) objective.targetAmount()));
-                pieces.add(Ui.progress(Signals.of(ratio)).height(6));
+                    pieces.add(Ui.text("Uses plain stacks only · partial delivery OK")
+                            .tooltip(tr("deliver_uses_up_to_the_remaining_amount_from")));
+                if (objective.complete()) pieces.add(centeredRow(mark(Mark.CHECK), Ui.text("Complete")).gap(3));
                 if (objective.deliverable() && bounty.objectives().size() > 1) {
                     pieces.add(BoardUi.button(tr("deliver_this"), () -> deliverObjective(bounty, objective))
                             .success().small());
                 }
                 content.add(Ui.card(Ui.column(pieces.toArray(UIComponent[]::new))
                         .gap(3)).padding(5));
+            }
+            if (!bounty.description().isBlank()) {
+                var expanded = Signals.of(false);
+                content.add(Ui.switcher(expanded)
+                        .when(false, () -> BoardUi.button("Show details", () -> expanded.set(true)))
+                        .when(true, () -> Ui.column(BoardUi.button("Hide details", () -> expanded.set(false)),
+                                Ui.text(bounty.description())).gap(4)));
             }
             List<UIComponent> actions = new ArrayList<>();
             if (bounty.objectives().size() == 1 && bounty.objectives().get(0).deliverable()) {
@@ -1023,8 +1039,9 @@ public final class BountyBoardClient {
                     sendBountyAction(bounty, true, false, false)).primary().small());
             if (bounty.canClaim()) actions.add(BoardUi.button(tr("claim"), () ->
                     sendBountyAction(bounty, false, false, true)).success().small());
-            if (bounty.canCancel()) actions.add(BoardUi.button(tr("cancel"), () ->
-                    sendBountyAction(bounty, false, true, false)).danger().small());
+            if (bounty.canCancel()) actions.add(destructive(tr("cancel"),
+                    BoardRequest.bounty(bounty.source().equals("posted") ? BoardRequest.Action.CANCEL_POSTED
+                            : BoardRequest.Action.CANCEL_GENERATED, bounty.id()), "Deliveries are final"));
             UIComponent footer = actions.isEmpty() ? Ui.text(tr("no_actions_available"))
                     : centeredRow(actions.toArray(UIComponent[]::new))
                             .gap(4).justify(Justification.END);
@@ -1033,6 +1050,17 @@ public final class BountyBoardClient {
                     Ui.divider(),
                     footer
             ).gap(4)).padding(5).height(height);
+        }
+
+        private UIComponent destructive(String label, BoardRequest request, String warning) {
+            return Ui.component(() -> {
+                boolean armed = notice.get().equals(request.action() == BoardRequest.Action.DISCARD_ORDER
+                        ? tr("click_discard_again_to_remove_this_offer") : tr("cancel_again_to_confirm_deliveries_are_final"))
+                        && confirmation.endsWith(":" + request.bountyId());
+                return List.of(Ui.node("destructive", String.valueOf(armed),
+                        () -> BoardUi.button(armed ? "Confirm" : label, () -> send(request))
+                                .danger().small().tooltip(warning)));
+            }).height(16);
         }
 
         private void deliverObjective(BoardSnapshot.BountyEntry b, BoardSnapshot.ObjectiveEntry objective) {
@@ -1071,7 +1099,7 @@ public final class BountyBoardClient {
                             .when("preview", () -> livePreview(width, body))
                             .when("review", () -> paymentPanel(reviewDraft, width, body, false))
                             .when("pending", () -> paymentPanel(lastDraft, width, body, true))
-                            .when("recover", () -> scrollCard(List.of(Ui.heading(tr("new_payment")),
+                            .when("recover", () -> scrollCard(List.of(centeredRow(mark(Mark.ALERT), Ui.heading(tr("new_payment"))).gap(4),
                                     Ui.text(tr("this_does_not_cancel_your_previous_job_a")),
                                     Ui.text(tr("only_continue_after_you_have_confirmed_the_previous"))), width, body))
                             .when("funded", () -> fundedPanel(width, body))
@@ -1098,7 +1126,7 @@ public final class BountyBoardClient {
             if ("funded".equals(step)) {
                 buttons.add(BoardUi.button(keptEdits ? "Edit draft" : "New", this::editDraft).small());
                 if (!keptEdits && fundedDraft != null)
-                    buttons.add(BoardUi.button(width < 246 ? "Copy" : tr("duplicate_as_draft"), this::duplicateFunded).small()
+                    buttons.add(BoardUi.button(width < 246 ? "Copy draft" : tr("duplicate_as_draft"), this::duplicateFunded).small()
                             .tooltip(tr("copy_this_job_to_a_new_draft_this")));
                 buttons.add(BoardUi.button(width < 246 ? "Jobs" : tr("view_jobs"), () -> {
                     editDraft();
@@ -1109,7 +1137,7 @@ public final class BountyBoardClient {
                 buttons.add(Ui.spacer());
                 buttons.add(BoardUi.button(tr("back"), () -> composerStep.set("pending")).small());
             } else if ("review".equals(step)) {
-                buttons.add(BoardUi.button(tr("confirm"), this::confirmFunding).primary().small()
+                buttons.add(BoardUi.button("Reserve & post", this::confirmFunding).primary().small()
                         .tooltip(tr("reserve_the_displayed_amount_and_post_this_job")));
                 buttons.add(Ui.spacer());
                 buttons.add(BoardUi.button(tr("back"), this::editDraft).small());
@@ -1129,7 +1157,7 @@ public final class BountyBoardClient {
                     buttons.add(BoardUi.button(width < 165 ? "Funds" : "Payment", () -> composerStep.set("pending"))
                             .primary().small().tooltip(tr("review_your_previous_payment_before_posting_another_job")));
                 } else {
-                    buttons.add(BoardUi.button(tr("post"), this::submitCreate).primary().small()
+                    buttons.add(BoardUi.button("Review", this::submitCreate).primary().small()
                             .tooltip(tr("review_the_reward_and_audience_before_confirming")));
                 }
             }
@@ -1152,23 +1180,36 @@ public final class BountyBoardClient {
             fields.add(textInput(title, tr("job_title"), BoardRequest.MAX_TITLE_CHARS, input));
             fields.add(textInput(description, tr("optional_details"), BoardRequest.MAX_DESCRIPTION_CHARS, input));
             fields.add(jobIconPicker(input));
-            fields.add(centeredRow(BoardUi.coin(16), Ui.text(tr("reward"))).gap(4));
-            fields.add(numberInput(reward, input, BoardRequest.MAX_REWARD_CHARS, "0.01 to 1000000000"));
-            fields.add(Ui.text(tr("up_to_two_decimal_places")).tooltip(tr("from_0_01_to_1_000_000_000")));
-            fields.add(centeredRow(Ui.icon(new ItemStack(Items.CLOCK)).size(16), Ui.text(tr("lifetime_minutes"))).gap(3));
-            fields.add(numberInput(lifetime, input, 5, "1 to 43200"));
-            fields.add(Ui.component(() -> {
-                String value = lifetime.get();
-                return List.of(Ui.node("duration", value, () -> Ui.text(friendlyLifetime(value) + " / up to 30 days")));
-            }));
+            fields.add(centeredRow(BoardUi.coin(16), Ui.text(tr("reward")),
+                    numberInput(reward, input, BoardRequest.MAX_REWARD_CHARS, "0.01 – 1B").flex()).gap(4)
+                    .tooltip(tr("up_to_two_decimal_places")));
+            fields.add(centeredRow(mark(Mark.CLOCK), Ui.text("Minutes"),
+                    numberInput(lifetime, input, 5, "1 – 43200").flex()).gap(4));
+            fields.add(centeredRow(duration("1h", 60), duration("1d", 1440),
+                    duration("7d", 10080), duration("30d", 43200)).gap(2));
             fields.add(Ui.divider());
             fields.add(centeredRow(Ui.heading(tr("objectives")).nowrap().ellipsis(true).flex(),
                     BoardUi.button(tr("add_objective"), this::addObjectiveForm).small()).gap(3));
             fields.add(Ui.component(() -> {
                 List<ObjectiveForm> forms = objectiveForms.get();
-                return List.of(Ui.node("objective-builder", Integer.toString(System.identityHashCode(forms)),
-                        () -> Ui.column(forms.stream().map(f -> objectiveRow(f, input - 10))
-                                .toArray(UIComponent[]::new)).gap(4)));
+                int active = editingTask.get();
+                return List.of(Ui.node("objective-builder", System.identityHashCode(forms) + "/" + active,
+                        () -> {
+                            var tasks = Ui.column().gap(4);
+                            for (int i = 0; i < forms.size(); i++) {
+                                var f = forms.get(i);
+                                int index = i;
+                                if (index == active) tasks.child(objectiveRow(f, input - 10));
+                                else tasks.child(BoardUi.button("Edit task " + (i + 1), () -> {
+                                    revealField = f.quantity();
+                                    editingTask.set(index);
+                                }).content(centeredRow(objectiveIcon(f.type.get(), f.target.get()),
+                                        line(f.quantity().get() + " × " + readableItem(f.target.get())).flex(),
+                                        mark(Mark.ARROW)).gap(3)).height(26)
+                                        .tooltip(objectiveLabel(f.type.get()) + " · " + f.target.get()));
+                            }
+                            return tasks;
+                        }));
             }));
             fields.add(Ui.divider());
             fields.add(Ui.checkbox(tr("public_job"), publicAccess));
@@ -1201,7 +1242,7 @@ public final class BountyBoardClient {
         private UIComponent textInput(Signal<String> value, String hint, int max, int width) {
             var field = Ui.textField(value).placeholder(hint).maxLength(max);
             editorFields.put(value, field);
-            return field.width(width);
+            return checkedField(value, field.width(width), width);
         }
 
         private UIComponent numberInput(Signal<String> value, int width, int max, String hint) {
@@ -1216,33 +1257,61 @@ public final class BountyBoardClient {
             field.getEditBox().setFilter(s -> value == reward
                     ? s.matches("[0-9]{0,10}(\\.[0-9]{0,2})?") : s.matches("[0-9]*"));
             editorFields.put(value, field);
-            return field.width(width);
+            return checkedField(value, field.width(width), width);
+        }
+
+        private UIComponent checkedField(Signal<String> value, UIComponent input, int width) {
+            var warning = Ui.component(() -> {
+                var problem = error.get().filter(e -> e.field() == value && e.value().equals(value.get()));
+                if (problem.isEmpty()) return List.of();
+                var message = problem.get().message();
+                return List.of(Ui.node("invalid", message, () -> centeredRow(mark(Mark.ALERT),
+                        line(message).flex()).gap(3).tooltip(message)));
+            });
+            return Ui.column(input, warning).width(width);
+        }
+
+        private UIComponent duration(String label, int minutes) {
+            return BoardUi.button(label, () -> lifetime.set(Integer.toString(minutes))).small().flex();
         }
 
         private UIComponent jobIconPicker(int width) {
             return Ui.column(
-                    centeredRow(Ui.component(() -> {
-                        String id = icon.get();
-                        return List.of(Ui.node("draft-icon", id, () -> OrderItemIcons.icon(id).size(18)));
-                    }).width(18).height(18), Ui.text(tr("icon")).flex(),
-                            BoardUi.button(tr("held"), () -> useHeldItem(icon)).small().tooltip(tr("use_your_main_hand_item")),
-                            BoardUi.button(tr("id"), () -> customIconEditor.set(!customIconEditor.get())).small().width(28)
-                                    .tooltip(tr("edit_the_item_id"))).gap(2),
-                    Ui.component(() -> {
-                        String id = icon.get();
-                        return List.of(Ui.node("icon-picker", id, () -> {
-                            var choice = Ui.select(icon);
-                            if (!List.of("minecraft:iron_ingot","minecraft:oak_log","minecraft:paper","minecraft:emerald").contains(id))
-                                choice.option(id.isBlank() ? "Default" : readableItem(id), id);
-                            return choice.option(tr("paper"), "minecraft:paper").option(tr("iron_ingot"), "minecraft:iron_ingot")
-                                    .option(tr("oak_log"), "minecraft:oak_log").option(tr("emerald"), "minecraft:emerald")
-                                    .width(width).tooltip(id);
-                        }));
-                    }),
+                    centeredRow(Ui.text(tr("icon")).flex(), held(icon),
+                            BoardUi.button(tr("id"), () -> customIconEditor.set(!customIconEditor.get()))
+                                    .small().width(28).tooltip(tr("edit_the_item_id"))).gap(3),
+                    palette(icon, "economy_bounties:deliver_item",
+                            List.of("paper", "iron_ingot", "oak_log", "emerald")),
                     Ui.switcher(customIconEditor)
-                            .when(true, () -> textInput(icon, "minecraft:paper", BoardRequest.MAX_IDENTIFIER_CHARS, width))
-                            .when(false, () -> Ui.spacer().height(1))
-            ).gap(3);
+                            .when(true, () -> textInput(icon, "namespace:id", BoardRequest.MAX_IDENTIFIER_CHARS, width))
+                            .when(false, () -> Ui.spacer().height(0))
+            ).gap(2);
+        }
+
+        private UIComponent held(Signal<String> target) {
+            var player = Minecraft.getInstance().player;
+            var item = player == null ? ItemStack.EMPTY : player.getMainHandItem();
+            var button = BoardUi.button(tr("held"), () -> useHeldItem(target)).small();
+            if (item.isEmpty()) return button.enabled(false).tooltip(tr("hold_an_item_first"));
+            button.content(centeredRow(Ui.icon(item.copy()).size(16), Ui.text(tr("held"))).gap(3)).height(24);
+            return button.tooltip(tr("use_your_main_hand_item") + " · " + item.getHoverName().getString());
+        }
+
+        private UIComponent palette(Signal<String> target, String type, List<String> choices) {
+            return Ui.component(() -> {
+                String selected = target.get();
+                return List.of(Ui.node("palette", type + "/" + selected, () -> {
+                    var row = centeredRow().gap(2);
+                    for (String name : choices) {
+                        String id = "minecraft:" + name;
+                        var tile = BoardUi.button(readableItem(id), () -> target.set(id))
+                                .content(objectiveIcon(type, id)).activeIndicator().height(26);
+                        tile.setActive(id.equals(selected));
+                        row.child(tile.tooltip(readableItem(id) + " · " + id).flex());
+                    }
+                    return row.height(26);
+                }));
+            }).height(26);
         }
 
         private void useHeldItem(Signal<String> target) {
@@ -1254,13 +1323,40 @@ public final class BountyBoardClient {
             target.set(BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString());
         }
 
+        private UIComponent entries(Signal<String> field, String label, int limit, int width, Mark shape) {
+            return Ui.column(centeredRow(mark(shape), line(label).flex()).gap(4),
+                    textInput(field, field == allowedGroups ? "Groups" : "Names or UUIDs", limit, width),
+                    Ui.component(() -> {
+                        String raw = field.get();
+                        if (raw.isBlank()) return List.of();
+                        return List.of(Ui.node("entries", raw, () -> {
+                            var chips = Ui.column().gap(2);
+                            var values = split(raw);
+                            for (int i = 0; i < Math.min(values.size(), BoardRequest.MAX_AUDIENCE_ENTRIES); i++) {
+                                int index = i;
+                                String name = values.get(i);
+                                chips.child(centeredRow(line(name).flex(), BoardUi.tool("Remove " + name,
+                                        Mark.CLOSE, () -> {
+                                            var kept = new ArrayList<>(values);
+                                            kept.remove(index);
+                                            field.set(String.join(",", kept));
+                                        }, false).width(18)).gap(3));
+                            }
+                            return chips;
+                        }));
+                    })).gap(2);
+        }
+
         private UIComponent advancedAudienceForm(int width) {
             int limit = (BoardRequest.MAX_AUDIENCE_VALUE_CHARS + 1) * BoardRequest.MAX_AUDIENCE_ENTRIES - 1;
             return Ui.column(
                     Ui.text(tr("separate_entries_with_commas_use_online_names_or")),
-                    Ui.text(tr("allowed_players")), textInput(allowedPlayers, "Names or UUIDs", limit, width),
-                    Ui.text(tr("allowed_groups")), textInput(allowedGroups, "Group names", limit, width),
-                    Ui.text(tr("denied_players")), textInput(deniedPlayers, "Names or UUIDs", limit, width),
+                    Ui.switcher(publicAccess)
+                            .when(true, () -> centeredRow(mark(Mark.TEAM), Ui.text("Allowlists inactive").flex()).gap(4))
+                            .when(false, () -> Ui.column(
+                                    entries(allowedPlayers, tr("allowed_players"), limit, width, Mark.PERSON),
+                                    entries(allowedGroups, tr("allowed_groups"), limit, width, Mark.TEAM)).gap(4)),
+                    entries(deniedPlayers, tr("denied_players"), limit, width, Mark.LOCK),
                     Ui.text(tr("progression_group")), textInput(progressionGroup, "namespace:group", BoardRequest.MAX_IDENTIFIER_CHARS, width),
                     Ui.text(tr("minimum_level")), numberInput(minLevel, width, 10, "0"),
                     Ui.text(tr("maximum_level")), numberInput(maxLevel, width, 10, "No limit")
@@ -1289,152 +1385,113 @@ public final class BountyBoardClient {
         }
 
         private static UIComponent objectiveIcon(String type, String target) {
-            String action = type == null ? "" : type.substring(type.indexOf(':') + 1);
-            ItemStack sprite = switch (action) {
-                case "deliver_fluid" -> new ItemStack(Items.BUCKET);
-                case "kill_entity" -> new ItemStack(Items.IRON_SWORD);
-                case "craft_item" -> new ItemStack(Items.CRAFTING_TABLE);
-                case "mine_block" -> new ItemStack(Items.IRON_PICKAXE);
-                case "visit_location" -> new ItemStack(Items.COMPASS);
-                default -> null;
+            String sprite = switch (type) {
+                case "economy_bounties:deliver_fluid" -> target + "_bucket";
+                case "economy_bounties:kill_entity" -> target + "_spawn_egg";
+                case "economy_bounties:visit_location" -> switch (target) {
+                    case "minecraft:overworld" -> "minecraft:grass_block";
+                    case "minecraft:the_nether" -> "minecraft:netherrack";
+                    case "minecraft:the_end" -> "minecraft:end_stone";
+                    default -> "minecraft:compass";
+                };
+                default -> target;
             };
-            return sprite == null ? OrderItemIcons.icon(target).size(18)
-                    : Ui.icon(sprite).size(18);
+            if (OrderItemIcons.known(sprite)) return OrderItemIcons.icon(sprite).tooltip(target);
+            return Ui.icon(new ItemStack(switch (type) {
+                case "economy_bounties:deliver_fluid" -> Items.BUCKET;
+                case "economy_bounties:kill_entity" -> Items.IRON_SWORD;
+                case "economy_bounties:mine_block" -> Items.IRON_PICKAXE;
+                case "economy_bounties:craft_item" -> Items.CRAFTING_TABLE;
+                default -> Items.CHEST;
+            })).size(16).tooltip(target);
+        }
+
+        private enum Task {
+            GIVE("deliver_item", "Deliver", Items.CHEST, "iron_ingot", "oak_log", "wheat", "carrot", "potato"),
+            FLUID("deliver_fluid", "Fluid", Items.BUCKET, "water", "lava"),
+            DEFEAT("kill_entity", "Defeat", Items.IRON_SWORD, "zombie", "skeleton", "creeper"),
+            CRAFT("craft_item", "Craft", Items.CRAFTING_TABLE, "bread", "torch", "oak_planks"),
+            MINE("mine_block", "Mine", Items.IRON_PICKAXE, "stone", "oak_log", "iron_ore"),
+            VISIT("visit_location", "Visit", Items.COMPASS, "overworld", "the_nether", "the_end");
+
+            final String id, label;
+            final net.minecraft.world.item.Item icon;
+            final List<String> choices;
+            Task(String type, String label, net.minecraft.world.item.Item icon, String... choices) {
+                this.id = "economy_bounties:" + type;
+                this.label = label;
+                this.icon = icon;
+                this.choices = List.of(choices);
+            }
+        }
+
+        private UIComponent typePicker(ObjectiveForm form) {
+            return Ui.component(() -> {
+                String selected = form.type.get();
+                return List.of(Ui.node("types", selected, () -> {
+                    var rows = Ui.column().gap(2);
+                    HStack row = centeredRow();
+                    for (var task : Task.values()) {
+                        if (task.ordinal() % 3 == 0) {
+                            row = centeredRow().gap(2);
+                            rows.child(row.height(38));
+                        }
+                        var tile = BoardUi.button(task.label, () -> {
+                            if (task.id.equals(form.type.get())) return;
+                            Signals.batch(() -> {
+                                form.target.set("minecraft:" + task.choices.get(0));
+                                form.amount.set("1");
+                                form.buckets.set("1");
+                                form.customTarget.set(false);
+                                form.type.set(task.id);
+                            });
+                        }).content(Ui.column(Ui.icon(new ItemStack(task.icon)).size(16),
+                                Ui.text(task.label).nowrap()).align(Alignment.CENTER).gap(2))
+                                .activeIndicator().height(38);
+                        tile.setActive(task.id.equals(selected));
+                        row.child(tile.tooltip(objectiveLabel(task.id)).flex());
+                    }
+                    return rows;
+                }));
+            }).height(78);
+        }
+
+        private static void step(Signal<String> value, int delta, boolean fluid) {
+            long max = fluid ? Long.MAX_VALUE / 1000 : Long.MAX_VALUE;
+            long n = Math.min(max, Math.max(0, parseLong(value.get(), 0)));
+            value.set(Long.toString(delta > 0 && n == max ? max : Math.max(1, n + delta)));
         }
 
         private UIComponent objectiveRow(ObjectiveForm form, int rowWidth) {
             return Ui.card(Ui.column(
-                    centeredRow(
-                            Ui.select(form.type)
-                                    .option(Component.literal("Deliver"), "economy_bounties:deliver_item",
-                                            Ui.icon(new ItemStack(Items.CHEST)))
-                                    .option(Component.literal("Fluid"), "economy_bounties:deliver_fluid",
-                                            Ui.icon(new ItemStack(Items.BUCKET)))
-                                    .option(Component.literal("Defeat"), "economy_bounties:kill_entity",
-                                            Ui.icon(new ItemStack(Items.IRON_SWORD)))
-                                    .option(Component.literal("Craft"), "economy_bounties:craft_item",
-                                            Ui.icon(new ItemStack(Items.CRAFTING_TABLE)))
-                                    .option(Component.literal("Mine"), "economy_bounties:mine_block",
-                                            Ui.icon(new ItemStack(Items.IRON_PICKAXE)))
-                                    .option(Component.literal("Visit"), "economy_bounties:visit_location",
-                                            Ui.icon(new ItemStack(Items.COMPASS)))
-                                    .onChange(type -> {
-                                        form.target.set(defaultObjectiveTarget(type));
-                                        form.amount.set(type.endsWith(":deliver_fluid") ? "1000" : "1");
-                                        form.buckets.set("1");
-                                        form.customTarget.set(false);
-                                    }).width(rowWidth)
-                    ),
-                    centeredRow(
-                            BoardUi.button(tr("id"), () -> form.customTarget.set(!form.customTarget.get()))
-                                    .small().width(28).tooltip(tr("edit_target_id")),
-                            Ui.component(() -> {
-                                String type = form.type.get();
-                                boolean held = type.endsWith(":deliver_item") || type.endsWith(":craft_item");
-                                return List.of(Ui.node("held-selector", type, () -> held
-                                        ? BoardUi.button(tr("held"), () -> useHeldItem(form.target)).small()
-                                                .tooltip(tr("use_your_main_hand_item"))
-                                        : Ui.spacer().height(1)));
-                            }).flex(),
-                            BoardUi.button(tr("x"), () -> removeObjectiveForm(form)).danger().small().width(22)
-                                    .tooltip(tr("remove_this_objective"))
-                    ).gap(2),
+                    centeredRow(Ui.text(Signals.computed(() -> objectiveLabel(form.type.get()))).flex(),
+                            BoardUi.tool(tr("remove_this_objective"), Mark.CLOSE,
+                                    () -> removeObjectiveForm(form), false).width(20)).gap(2),
+                    typePicker(form),
                     Ui.component(() -> {
-                        String type = form.type.get(), target = form.target.get();
-                        return List.of(Ui.node("objective-options", type + "/" + target,
-                                () -> quickObjectivePicker(form, type, rowWidth)));
-                    }),
-                    Ui.switcher(form.customTarget)
-                            .when(true, () -> textInput(form.target, "namespace:id", BoardRequest.MAX_IDENTIFIER_CHARS, rowWidth))
-                            .when(false, () -> Ui.spacer().height(1)),
-                    Ui.component(() -> {
-                        boolean fluid = form.fluid();
-                        return List.of(Ui.node("objective-count", Boolean.toString(fluid),
-                                () -> Ui.column(Ui.text(fluid ? "Whole buckets" : "Quantity"),
-                                        numberInput(fluid ? form.buckets : form.amount,
-                                                rowWidth, fluid ? 16 : 19, "At least 1"))
-                                        .gap(3).tooltip(fluid ? "One bucket is 1000 mB" : "Whole numbers only")));
+                        String type = form.type.get();
+                        return List.of(Ui.node("task-fields", type, () -> {
+                            var task = Arrays.stream(Task.values()).filter(t -> t.id.equals(type)).findFirst();
+                            var row = centeredRow(Ui.text(Signals.computed(() -> readableItem(form.target.get())))
+                                    .nowrap().ellipsis(true).flex()).gap(3);
+                            if (type.endsWith(":deliver_item") || type.endsWith(":craft_item")) row.child(held(form.target));
+                            row.child(BoardUi.button(tr("id"), () -> form.customTarget.set(!form.customTarget.get()))
+                                    .small().width(26).tooltip(tr("edit_target_id")));
+                            var count = form.quantity();
+                            return Ui.column(row,
+                                    task.isPresent() ? palette(form.target, type, task.get().choices) : Ui.spacer().height(0),
+                                    Ui.switcher(form.customTarget)
+                                            .when(true, () -> textInput(form.target, "namespace:id",
+                                                    BoardRequest.MAX_IDENTIFIER_CHARS, rowWidth))
+                                            .when(false, () -> Ui.spacer().height(0)),
+                                    Ui.text(form.fluid() ? "Whole buckets · 1000 mB" : "Quantity"),
+                                    centeredRow(BoardUi.button("-", () -> step(count, -1, form.fluid())).width(20),
+                                            numberInput(count, rowWidth - 46, form.fluid() ? 16 : 19, "1").flex(),
+                                            BoardUi.button("+", () -> step(count, 1, form.fluid())).width(20)).gap(3)
+                            ).gap(3);
+                        }));
                     })
             ).gap(3)).padding(4).width(rowWidth + 8);
-        }
-
-        private static boolean isPreset(String type, String id) {
-            return switch (type.substring(type.indexOf(':') + 1)) {
-                case "deliver_item" -> List.of("minecraft:iron_ingot", "minecraft:oak_log", "minecraft:wheat",
-                        "minecraft:carrot", "minecraft:potato").contains(id);
-                case "craft_item" -> List.of("minecraft:bread", "minecraft:torch", "minecraft:oak_planks").contains(id);
-                case "mine_block" -> List.of("minecraft:stone", "minecraft:oak_log", "minecraft:iron_ore").contains(id);
-                case "deliver_fluid" -> List.of("minecraft:water", "minecraft:lava").contains(id);
-                case "kill_entity" -> List.of("minecraft:zombie", "minecraft:skeleton", "minecraft:creeper").contains(id);
-                case "visit_location" -> List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end").contains(id);
-                default -> false;
-            };
-        }
-
-        private UIComponent quickObjectivePicker(ObjectiveForm form, String type, int width) {
-            var choice = Ui.select(form.target);
-            String id = form.target.get();
-            if (!isPreset(type, id)) choice.option(id.isBlank() ? "Custom ID" : readableItem(id), id);
-            switch (type.substring(type.indexOf(':') + 1)) {
-                case "deliver_item" -> {
-                    choice.option(Component.literal("Iron Ingot"), "minecraft:iron_ingot",
-                                    OrderItemIcons.icon("minecraft:iron_ingot"))
-                            .option(Component.literal("Oak Log"), "minecraft:oak_log",
-                                    OrderItemIcons.icon("minecraft:oak_log"))
-                            .option(Component.literal("Wheat"), "minecraft:wheat",
-                                    OrderItemIcons.icon("minecraft:wheat"))
-                            .option(Component.literal("Carrot"), "minecraft:carrot",
-                                    OrderItemIcons.icon("minecraft:carrot"))
-                            .option(Component.literal("Potato"), "minecraft:potato",
-                                    OrderItemIcons.icon("minecraft:potato"));
-                }
-                case "craft_item" -> choice
-                        .option(Component.literal("Bread"), "minecraft:bread",
-                                OrderItemIcons.icon("minecraft:bread"))
-                        .option(Component.literal("Torch"), "minecraft:torch",
-                                OrderItemIcons.icon("minecraft:torch"))
-                        .option(Component.literal("Oak Planks"), "minecraft:oak_planks",
-                                OrderItemIcons.icon("minecraft:oak_planks"));
-                case "mine_block" -> choice
-                        .option(Component.literal("Stone"), "minecraft:stone",
-                                OrderItemIcons.icon("minecraft:stone"))
-                        .option(Component.literal("Oak Log"), "minecraft:oak_log",
-                                OrderItemIcons.icon("minecraft:oak_log"))
-                        .option(Component.literal("Iron Ore"), "minecraft:iron_ore",
-                                OrderItemIcons.icon("minecraft:iron_ore"));
-                case "deliver_fluid" -> choice
-                        .option(Component.literal("Water"), "minecraft:water",
-                                Ui.icon(new ItemStack(Items.WATER_BUCKET)))
-                        .option(Component.literal("Lava"), "minecraft:lava",
-                                Ui.icon(new ItemStack(Items.LAVA_BUCKET)));
-                case "kill_entity" -> choice
-                        .option(Component.literal("Zombie"), "minecraft:zombie",
-                                Ui.icon(new ItemStack(Items.ZOMBIE_HEAD)))
-                        .option(Component.literal("Skeleton"), "minecraft:skeleton",
-                                Ui.icon(new ItemStack(Items.SKELETON_SKULL)))
-                        .option(Component.literal("Creeper"), "minecraft:creeper",
-                                Ui.icon(new ItemStack(Items.CREEPER_HEAD)));
-                case "visit_location" -> choice
-                        .option(Component.literal("Overworld"), "minecraft:overworld",
-                                Ui.icon(new ItemStack(Items.GRASS_BLOCK)))
-                        .option(Component.literal("Nether"), "minecraft:the_nether",
-                                Ui.icon(new ItemStack(Items.NETHERRACK)))
-                        .option(Component.literal("End"), "minecraft:the_end",
-                                Ui.icon(new ItemStack(Items.END_STONE)));
-                default -> { }
-            }
-            return choice.width(width).tooltip(id);
-        }
-
-        private static String defaultObjectiveTarget(String type) {
-            return switch (type.substring(type.indexOf(':') + 1)) {
-                case "craft_item" -> "minecraft:bread";
-                case "mine_block" -> "minecraft:stone";
-                case "deliver_fluid" -> "minecraft:water";
-                case "kill_entity" -> "minecraft:zombie";
-                case "visit_location" -> "minecraft:overworld";
-                default -> "minecraft:iron_ingot";
-            };
         }
 
         private void addObjectiveForm() {
@@ -1447,6 +1504,7 @@ public final class BountyBoardClient {
             ObjectiveForm added = new ObjectiveForm("economy_bounties:deliver_item", "minecraft:paper", "1");
             next.add(added);
             revealField = added.amount;
+            editingTask.set(next.size() - 1);
             objectiveForms.set(List.copyOf(next));
         }
 
@@ -1458,6 +1516,7 @@ public final class BountyBoardClient {
             }
             List<ObjectiveForm> next = new ArrayList<>(current);
             next.remove(form);
+            editingTask.set(Math.min(editingTask.get(), next.size() - 1));
             editorFields.remove(form.amount);
             editorFields.remove(form.buckets);
             editorFields.remove(form.target);
@@ -1493,15 +1552,19 @@ public final class BountyBoardClient {
                     rows.add(centeredRow(OrderItemIcons.icon(icon.get()).size(19),
                             Ui.text(title.get().isBlank() ? tr("untitled_job") : title.get())
                                     .nowrap().ellipsis(true).flex().tooltip(title.get())).gap(4));
-                    rows.add(paymentLine(reward.get()));
-                    rows.add(Ui.text("Lasts " + friendlyLifetime(lifetime.get())));
-                    if (!description.get().isBlank()) rows.add(Ui.text(description.get()));
+                    rows.add(centeredRow(paymentLine(reward.get()).flex(),
+                            mark(Mark.CLOCK), line(friendlyLifetime(lifetime.get()))).gap(4));
                     rows.add(Ui.divider());
-                    rows.add(Ui.heading(tr("objectives")));
+                    rows.add(centeredRow(Ui.heading(tr("objectives")).flex(),
+                            Ui.badge(Component.literal(String.valueOf(objectiveForms.get().size())), Badge.Variant.NEUTRAL)));
                     for (ObjectiveForm f : objectiveForms.get())
                         rows.add(objectiveSummary(f.type.get(), f.target.get(), f.quantity().get()));
                     addAudience(rows, publicAccess.get(), split(allowedPlayers.get()), split(allowedGroups.get()),
                             split(deniedPlayers.get()), progressionGroup.get(), minLevel.get(), maxLevel.get());
+                    if (!description.get().isBlank()) {
+                        rows.add(Ui.divider());
+                        rows.add(Ui.text(description.get()));
+                    }
                     return scrollCard(rows, width, height);
                 }));
             }).width(width).height(height);
@@ -1513,10 +1576,12 @@ public final class BountyBoardClient {
         }
 
         private static UIComponent objectiveSummary(String type, String target, String count) {
-            String units = type.endsWith(":deliver_fluid") ? " buckets of " : " x ";
-            String label = objectiveLabel(type) + " · " + count + units + readableItem(target);
-            return centeredRow(objectiveIcon(type, target), Ui.text(label).flex()).gap(4)
-                    .tooltip(label + " (" + target + ")");
+            String units = type.endsWith(":deliver_fluid") ? " buckets" : "";
+            String name = readableItem(target);
+            String detail = objectiveLabel(type) + " · " + count + units + " · " + name + " (" + target + ")";
+            return centeredRow(objectiveIcon(type, target), Ui.column(
+                    line(name), line(objectiveLabel(type) + " × " + count + units)).gap(2).flex())
+                    .gap(4).tooltip(detail);
         }
 
         private static UIComponent scrollCard(List<UIComponent> rows, int width, int height) {
@@ -1528,19 +1593,19 @@ public final class BountyBoardClient {
                                         List<String> groups, List<String> denied, String progression,
                                         String min, String max) {
             rows.add(Ui.divider());
-            rows.add(Ui.heading(tr("who_can_accept")));
+            rows.add(centeredRow(mark(open ? Mark.TEAM : Mark.LOCK),
+                    Ui.heading(open ? "Public" : "Restricted").flex()).gap(4));
             boolean listed = !players.isEmpty() || !groups.isEmpty();
             if (open) {
-                rows.add(Ui.text(listed ? tr("public_player_and_group_allowlists_are_ignored")
-                        : tr("public_anyone_meeting_the_rules_below")));
+                if (listed) rows.add(Ui.text(tr("public_player_and_group_allowlists_are_ignored")));
             } else if (listed) {
-                rows.add(Ui.text(tr("only_named_players_or_group_members")));
+
                 if (!players.isEmpty()) rows.add(Ui.text("Players: " + String.join(", ", players)));
                 if (!groups.isEmpty()) rows.add(Ui.text("Groups: " + String.join(", ", groups)));
             } else {
                 rows.add(Ui.text(progression.isBlank() ? tr("choose_an_audience") : tr("only_players_in_this_level_range")));
             }
-            if (!denied.isEmpty()) rows.add(Ui.text("Always excluded: " + String.join(", ", denied)));
+            if (!denied.isEmpty()) rows.add(centeredRow(mark(Mark.LOCK), Ui.text("Excluded · " + String.join(", ", denied)).flex()).gap(4));
             String ceiling = max.isBlank() || max.equals(Integer.toString(Integer.MAX_VALUE)) ? "No limit" : max;
             if (!progression.isBlank()) rows.add(Ui.text("Required: " + progression + " · levels " + min + " to " + ceiling));
             else if (!min.equals("0") || !ceiling.equals("No limit")) rows.add(Ui.text(tr("a_level_range_needs_a_progression_group")));
@@ -1551,12 +1616,13 @@ public final class BountyBoardClient {
         private UIComponent paymentPanel(BoardRequest.CreateDraft job, int width, int height, boolean pending) {
             if (job == null) return Ui.text(tr("no_payment_selected"));
             List<UIComponent> rows = new ArrayList<>();
-            rows.add(Ui.heading(pending ? tr("previous_payment") : tr("confirm_payment")));
-            rows.add(Ui.text(job.title()));
+            rows.add(centeredRow(mark(pending ? Mark.CLOCK : Mark.LOCK),
+                    Ui.heading(pending ? "Payment unconfirmed" : tr("confirm_payment")).flex()).gap(4));
+            rows.add(centeredRow(OrderItemIcons.icon(job.icon()), Ui.text(job.title()).flex()).gap(4));
             rows.add(Ui.text(pending
                     ? tr("retry_checks_the_original_job_using_the_same")
                     : tr("confirm_to_reserve_this_reward_from_your_economy")));
-            rows.add(Ui.text("Duration: " + friendlyLifetime(Long.toString(job.lifetimeMinutes()))));
+            rows.add(centeredRow(mark(Mark.CLOCK), Ui.text(friendlyLifetime(Long.toString(job.lifetimeMinutes())))).gap(4));
             rows.add(Ui.heading(tr("objectives")));
             for (var objective : job.objectives()) {
                 boolean fluid = objective.type().endsWith(":deliver_fluid");
@@ -1573,15 +1639,17 @@ public final class BountyBoardClient {
                     if (!posting.get() && submission != null) composerStep.set("recover");
                 }).small());
             }
-            return Ui.column(paymentLine(job.reward()), scrollCard(rows, width, height - 21)).gap(3)
+            var transfer = centeredRow(BoardUi.coin(16), Ui.text(job.reward()), mark(Mark.ARROW),
+                    Ui.icon(new ItemStack(Items.CHEST)).size(16), line(pending ? "Checking" : "Reserve").flex()).gap(4);
+            return Ui.column(transfer.height(18), scrollCard(rows, width, height - 21)).gap(3)
                     .height(height).width(width);
         }
 
         private UIComponent fundedPanel(int width, int height) {
             List<UIComponent> rows = new ArrayList<>();
-            rows.add(Ui.heading(tr("job_funded")));
+            rows.add(centeredRow(mark(Mark.CHECK), Ui.heading(tr("job_funded"))).gap(4));
             if (fundedDraft != null) {
-                rows.add(Ui.text(fundedDraft.title()));
+                rows.add(centeredRow(OrderItemIcons.icon(fundedDraft.icon()), Ui.text(fundedDraft.title()).flex()).gap(4));
                 rows.add(paymentLine(fundedDraft.reward()));
             }
             rows.add(Ui.text(keptEdits ? tr("your_newer_edits_are_saved_in_the_editor") : tr("your_reward_is_reserved")));
@@ -1593,8 +1661,16 @@ public final class BountyBoardClient {
         }
 
         private boolean invalidField(Signal<String> field, String message) {
+            error.set(java.util.Optional.of(new FieldError(field, field.get(), message)));
+            for (var task : objectiveForms.get()) {
+                if (field == task.target || field == task.quantity()) {
+                    editingTask.set(objectiveForms.get().indexOf(task));
+                    if (field == task.target) task.customTarget.set(true);
+                }
+            }
             if (field == icon) customIconEditor.set(true);
-            if (field == allowedPlayers || field == allowedGroups || field == deniedPlayers ||
+            if (field == allowedPlayers || field == allowedGroups) advancedCreate.set(true);
+            if (field == deniedPlayers ||
                     field == progressionGroup || field == minLevel || field == maxLevel) advancedCreate.set(true);
             revealField = field;
             editDraft();
@@ -1611,11 +1687,14 @@ public final class BountyBoardClient {
         }
 
         private boolean validateDraftFields() {
+            error.set(java.util.Optional.empty());
             Signal<String> field = title;
             try {
                 if (title.get().isBlank()) return invalidField(title, tr("enter_a_job_title"));
                 field = icon;
                 if (!icon.get().isBlank()) com.nstut.economybounties.api.NamespacedId.parse(icon.get());
+                if (!icon.get().isBlank() && !OrderItemIcons.known(icon.get()))
+                    return invalidField(icon, "Unknown cover item");
                 field = reward;
                 BoardRequest.rewardValue(reward.get());
                 long minutes = parseLong(lifetime.get(), 0);
@@ -1632,7 +1711,7 @@ public final class BountyBoardClient {
                         return invalidField(f.quantity(), f.fluid() ? "Enter a valid whole bucket count" : "Enter a positive whole number");
                 }
                 for (Signal<String> list : List.of(allowedPlayers, allowedGroups, deniedPlayers)) {
-                    if (list.get().isBlank()) continue;
+                    if (list.get().isBlank() || (publicAccess.get() && list != deniedPlayers)) continue;
                     String[] entries = list.get().split(",", -1);
                     if (entries.length > BoardRequest.MAX_AUDIENCE_ENTRIES)
                         return invalidField(list, "Use at most " + BoardRequest.MAX_AUDIENCE_ENTRIES + " entries");
@@ -1667,8 +1746,9 @@ public final class BountyBoardClient {
                 if (f.fluid()) count = count > 0 && count <= Long.MAX_VALUE / 1000 ? count * 1000 : 0;
                 objectives.add(new BoardRequest.ObjectiveDraft(f.type.get(), f.target.get(), count));
             }
-            var audience = new BoardRequest.AudienceDraft(publicAccess.get(), split(allowedPlayers.get()),
-                    split(allowedGroups.get()), split(deniedPlayers.get()), progressionGroup.get(),
+            var audience = new BoardRequest.AudienceDraft(publicAccess.get(),
+                    publicAccess.get() ? List.of() : split(allowedPlayers.get()),
+                    publicAccess.get() ? List.of() : split(allowedGroups.get()), split(deniedPlayers.get()), progressionGroup.get(),
                     parseInt(minLevel.get(), -1), maximumLevel());
             return new BoardRequest.CreateDraft(title.get(), description.get(), icon.get(), reward.get(),
                     parseLong(lifetime.get(), 0), objectives, audience);
@@ -1759,7 +1839,8 @@ public final class BountyBoardClient {
                 title.set(job == null ? "" : job.title());
                 description.set(job == null ? "" : job.description());
                 icon.set(job == null ? "minecraft:paper" : job.icon());
-                quickIcon.set(icon.get());
+                editingTask.set(0);
+                error.set(java.util.Optional.empty());
                 reward.set(job == null ? "100" : job.reward());
                 lifetime.set(job == null ? "1440" : Long.toString(job.lifetimeMinutes()));
                 publicAccess.set(a.publicAccess());

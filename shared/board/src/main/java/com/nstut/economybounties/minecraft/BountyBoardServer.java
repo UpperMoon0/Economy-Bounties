@@ -58,6 +58,7 @@ public final class BountyBoardServer {
         try {
             notice = switch (request.action()) {
                 case REFRESH -> "";
+                case PIN, UNPIN -> JobTracker.change(player, request);
                 case ACCEPT_ORDER -> acceptOrder(player, request.poolId(), request.objectiveIndex(), request.bountyId());
                 case FULFILL_ORDER -> fulfillOrder(player, request.poolId(), request.objectiveIndex(), request.bountyId());
                 case DISCARD_ORDER -> discardOrder(player, request.poolId(), request.objectiveIndex(), request.bountyId());
@@ -89,23 +90,23 @@ public final class BountyBoardServer {
 
     public static BoardSnapshot snapshot(ServerPlayer player, String notice) {
         Instant now = Instant.now();
+        var counts = inventoryCounts(player);
         // Legacy snapshot field remains for wire compatibility; there are no
         // player-rollable pools. Auto-generated offers live in orders instead.
         List<BoardSnapshot.PoolEntry> pools = List.of();
         List<BoardSnapshot.BountyEntry> generated = EconomyBountiesRuntime.generatedFor(player.getUUID(), now).stream()
                 .sorted(Comparator.comparingInt((BountyView view) -> terminalGenerated(view.status()) ? 1 : 0)
                         .thenComparing(BountyView::offeredAt, Comparator.reverseOrder()))
-                .map(BountyBoardServer::generatedEntry)
+                .map(view -> generatedEntry(view, counts))
                 .toList();
         List<BoardSnapshot.BountyEntry> posted = EconomyBountiesRuntime.postedFor(player.getUUID(), now).stream()
                 .sorted(Comparator.comparingInt((PostedBountyView view) -> terminalPosted(view.status()) ? 3
                         : player.getUUID().equals(view.claimantId()) ? 0
                         : player.getUUID().equals(view.creatorId()) ? 1 : 2)
                         .thenComparing(PostedBountyView::createdAt, Comparator.reverseOrder()))
-                .map(view -> postedEntry(player.getUUID(), view))
+                .map(view -> postedEntry(player.getUUID(), view, counts))
                 .toList();
         int playerLevel = MinecraftAudienceProvider.experienceLevel(EconomyBountiesRuntime.server(), player.getUUID());
-        var counts = inventoryCounts(player);
         List<BoardSnapshot.OrderEntry> orders = EconomyBountiesRuntime.ordersFor(player.getUUID(), playerLevel, now)
                 .stream().map(card -> orderEntry(counts, card)).toList();
         return new BoardSnapshot(pools, generated, posted, notice, orders);
@@ -319,12 +320,13 @@ public final class BountyBoardServer {
         return result;
     }
 
-    private static BoardSnapshot.BountyEntry generatedEntry(BountyView view) {
+    static BoardSnapshot.BountyEntry generatedEntry(BountyView view, java.util.Map<String, Long> counts) {
         boolean active = view.status() == BountyStatus.ACTIVE;
         List<BoardSnapshot.ObjectiveEntry> objectives = IntStream.range(0, view.objectives().size()).mapToObj(index -> {
             BountyObjectiveView objective = view.objectives().get(index);
             return new BoardSnapshot.ObjectiveEntry(index, objective.definition().type().toString(), objective.definition().target(),
-                    objective.requiredAmount(), objective.progress(), active && objective.progress() < objective.requiredAmount() && isDelivery(objective.definition().type()));
+                    objective.requiredAmount(), objective.progress(), active && objective.progress() < objective.requiredAmount() && isDelivery(objective.definition().type()),
+                    inBag(counts, objective.definition().type(), objective.definition().target()));
         }).toList();
         return new BoardSnapshot.BountyEntry(view.instanceId().toString(), "generated",
                 view.definition().reward().metadata().getOrDefault("order_title", view.definition().id().toString()), "Group " + view.definition().group() + " • Tier " + view.definition().tier(), "",
@@ -333,15 +335,16 @@ public final class BountyBoardServer {
                 view.status() == BountyStatus.OFFERED || view.status() == BountyStatus.ACTIVE,
                 view.status() == BountyStatus.COMPLETED,
                 view.objectives().isEmpty() ? "minecraft:paper"
-                    : view.objectives().get(0).definition().target(), false);
+                    : view.objectives().get(0).definition().target(), false, JobTracker.pinned(view.playerId(), "generated", view.instanceId()));
     }
 
-    private static BoardSnapshot.BountyEntry postedEntry(UUID playerId, PostedBountyView view) {
+    static BoardSnapshot.BountyEntry postedEntry(UUID playerId, PostedBountyView view, java.util.Map<String, Long> counts) {
         boolean activeForPlayer = view.status() == PostedBountyStatus.ACTIVE && playerId.equals(view.claimantId());
         List<BoardSnapshot.ObjectiveEntry> objectives = IntStream.range(0, view.objectives().size()).mapToObj(index -> {
             PostedBountyObjectiveView objective = view.objectives().get(index);
             return new BoardSnapshot.ObjectiveEntry(index, objective.definition().type().toString(), objective.definition().target(),
-                    objective.targetAmount(), objective.progress(), activeForPlayer && !objective.complete() && isDelivery(objective.definition().type()));
+                    objective.targetAmount(), objective.progress(), activeForPlayer && !objective.complete() && isDelivery(objective.definition().type()),
+                    inBag(counts, objective.definition().type(), objective.definition().target()));
         }).toList();
         String owner = "Creator " + shortId(view.creatorId());
         if (view.claimantId() != null) owner += " • Claimant " + shortId(view.claimantId());
@@ -350,7 +353,15 @@ public final class BountyBoardServer {
                 view.status() == PostedBountyStatus.OPEN && !view.creatorId().equals(playerId),
                 view.status() == PostedBountyStatus.OPEN && view.creatorId().equals(playerId),
                 view.status() == PostedBountyStatus.COMPLETED && playerId.equals(view.claimantId()),
-                view.icon(), view.creatorId().equals(playerId));
+                view.icon(), view.creatorId().equals(playerId), JobTracker.pinned(playerId, "posted", view.bountyId()));
+    }
+
+    private static Long inBag(java.util.Map<String, Long> counts, NamespacedId type, String target) {
+        if (counts == null) return null;
+        if (BuiltinObjectiveTypes.DELIVER_ITEM.equals(type)) return counts.getOrDefault(target, 0L);
+        if (!BuiltinObjectiveTypes.DELIVER_FLUID.equals(type)) return null;
+        var bucket = BountyDeliveryService.bucket(target);
+        return counts.getOrDefault(BuiltInRegistries.ITEM.getKey(bucket).toString(), 0L) * 1000;
     }
 
     private static boolean isDelivery(NamespacedId type) {
