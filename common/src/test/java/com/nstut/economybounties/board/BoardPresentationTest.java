@@ -37,6 +37,14 @@ class BoardPresentationTest {
     }
 
     @Test
+    void walletSurvivesPagingAndWireRoundTripWithoutRounding() {
+        var all = new BoardSnapshot(null, null, null, "", List.of(), "12345.67001");
+        var page = BoardCodec.page(all, 0, UUID.randomUUID(), true, "", false, BoardQuery.ORDERS);
+        assertEquals(all.balance(), BoardCodec.decodeSnapshot(BoardCodec.encodeSnapshot(page)).balance());
+        assertNull(BoardCodec.decodeSnapshot("{}").balance());
+    }
+
+    @Test
     void trackingKeepsSourceAndSession() {
         for (var action : List.of(BoardRequest.Action.PIN, BoardRequest.Action.UNPIN)) {
             var request = new BoardRequest(action, UUID.randomUUID().toString(), "posted",

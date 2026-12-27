@@ -11,11 +11,26 @@ public record BoardSnapshot(
         String notice,
         List<OrderEntry> orders,
         java.util.UUID session, boolean opening, int page, int pages,
-        String submission, boolean accepted, int jobs, int posts, int available, BoardQuery query, long serverTime, boolean rejected
+        String submission, boolean accepted, int jobs, int posts, int available, BoardQuery query, long serverTime, boolean rejected,
+        String balance
 ) {
+    /** Older snapshots have no wallet information. Do not present an unknown balance as zero. */
+    public BoardSnapshot(List<PoolEntry> pools, List<BountyEntry> generated, List<BountyEntry> posted,
+                         String notice, List<OrderEntry> orders, java.util.UUID session, boolean opening,
+                         int page, int pages, String submission, boolean accepted, int jobs, int posts,
+                         int available, BoardQuery query, long serverTime, boolean rejected) {
+        this(pools, generated, posted, notice, orders, session, opening, page, pages, submission, accepted,
+                jobs, posts, available, query, serverTime, rejected, null);
+    }
+
+    public BoardSnapshot(List<PoolEntry> pools, List<BountyEntry> generated,
+                         List<BountyEntry> posted, String notice, List<OrderEntry> orders, String balance) {
+        this(pools, generated, posted, notice, orders, null, false, 0, 1, "", false, 0, 0, 0, null, 0, false, balance);
+    }
+
     public BoardSnapshot(List<PoolEntry> pools, List<BountyEntry> generated,
                          List<BountyEntry> posted, String notice, List<OrderEntry> orders) {
-        this(pools, generated, posted, notice, orders, null, false, 0, 1, "", false, 0, 0, 0, null, 0, false);
+        this(pools, generated, posted, notice, orders, null);
     }
 
     public BoardSnapshot {

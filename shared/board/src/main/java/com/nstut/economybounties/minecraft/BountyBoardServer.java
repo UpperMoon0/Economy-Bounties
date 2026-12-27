@@ -2,6 +2,7 @@ package com.nstut.economybounties.minecraft;
 
 import com.nstut.economybounties.api.*;
 import com.nstut.economybounties.board.BoardRequest;
+import com.nstut.economy.api.EconomyApi;
 import com.nstut.economybounties.board.BoardCodec;
 import com.nstut.economybounties.board.BoardActionPolicy;
 import com.nstut.economybounties.board.BoardSnapshot;
@@ -109,7 +110,18 @@ public final class BountyBoardServer {
         int playerLevel = MinecraftAudienceProvider.experienceLevel(EconomyBountiesRuntime.server(), player.getUUID());
         List<BoardSnapshot.OrderEntry> orders = EconomyBountiesRuntime.ordersFor(player.getUUID(), playerLevel, now)
                 .stream().map(card -> orderEntry(counts, card)).toList();
-        return new BoardSnapshot(pools, generated, posted, notice, orders);
+        return new BoardSnapshot(pools, generated, posted, notice, orders, personalBalance(player));
+    }
+
+    // Bounty escrow and payouts use the personal account, independent of the Market wallet selector.
+    private static String personalBalance(ServerPlayer player) {
+        if (!EconomyApi.isReady()) return null;
+        try {
+            return EconomyApi.accounts().getOrCreatePlayerAccount(player.getUUID()).getBalance().toPlainString();
+        } catch (RuntimeException unavailable) {
+            // A wallet read must never obscure an already committed payment result.
+            return null;
+        }
     }
 
     /** Keep active work first while bounding board packets and scroll virtualization. */

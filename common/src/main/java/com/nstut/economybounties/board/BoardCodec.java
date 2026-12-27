@@ -67,7 +67,7 @@ public final class BoardCodec {
                 page < posted.size() ? posted.get(page) : java.util.List.of(), notice, page < orders.size() ? orders.get(page) : java.util.List.of(),
                 session, opening, page, pages, submission, accepted, jobs, all.posted().size(),
                 (int) all.orders().stream().filter(BoardSnapshot.OrderEntry::canAccept).count(), query,
-                java.time.Instant.now().getEpochSecond(), rejected);
+                java.time.Instant.now().getEpochSecond(), rejected, all.balance());
     }
 
     public static boolean myPostedJob(BoardSnapshot.BountyEntry b) {

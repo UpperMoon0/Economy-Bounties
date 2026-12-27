@@ -9,6 +9,14 @@ import net.minecraft.network.chat.Component;
 abstract class BoardScreen extends UiScreen {
     BoardScreen(Component title) { super(title); }
 
+    static String dimensionId(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> key) {
+        return key.location().toString();
+    }
+
+    static String playerName(net.minecraft.client.multiplayer.PlayerInfo player) {
+        return player.getProfile().getName();
+    }
+
     abstract boolean boardShortcut(int key, int modifiers);
 
     /**
