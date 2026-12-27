@@ -96,6 +96,10 @@ public final class BountyBoardServer {
         // Legacy snapshot field remains for wire compatibility; there are no
         // player-rollable pools. Auto-generated offers live in orders instead.
         List<BoardSnapshot.PoolEntry> pools = List.of();
+        // Listing orders can finish an interrupted grant. Include it in this same snapshot.
+        int playerLevel = MinecraftAudienceProvider.experienceLevel(EconomyBountiesRuntime.server(), player.getUUID());
+        List<BoardSnapshot.OrderEntry> orders = EconomyBountiesRuntime.ordersFor(player.getUUID(), playerLevel, now)
+                .stream().map(card -> orderEntry(counts, card)).toList();
         List<BoardSnapshot.BountyEntry> generated = EconomyBountiesRuntime.generatedFor(player.getUUID(), now).stream()
                 .sorted(Comparator.comparingInt((BountyView view) -> terminalGenerated(view.status()) ? 1 : 0)
                         .thenComparing(BountyView::offeredAt, Comparator.reverseOrder()))
@@ -108,9 +112,6 @@ public final class BountyBoardServer {
                         .thenComparing(PostedBountyView::createdAt, Comparator.reverseOrder()))
                 .map(view -> postedEntry(player.getUUID(), view, counts))
                 .toList();
-        int playerLevel = MinecraftAudienceProvider.experienceLevel(EconomyBountiesRuntime.server(), player.getUUID());
-        List<BoardSnapshot.OrderEntry> orders = EconomyBountiesRuntime.ordersFor(player.getUUID(), playerLevel, now)
-                .stream().map(card -> orderEntry(counts, card)).toList();
         return new BoardSnapshot(pools, generated, posted, notice, orders, personalBalance(player));
     }
 
@@ -140,7 +141,7 @@ public final class BountyBoardServer {
                 card.offerId(), card.title(), card.item(), card.quantity(), card.reward(),
                 card.rarity(), card.timer(), card.status(), card.deadlineSeconds(), card.expiresAt(), card.restocksAt(),
                 card.canAccept(), card.canDiscard(),
-                card.canAccept() ? counts.getOrDefault(card.item(), 0L) : 0L, card.special());
+                counts.getOrDefault(card.item(), 0L), card.special());
     }
 
     private static long inventoryCount(ServerPlayer player, String itemId) {
