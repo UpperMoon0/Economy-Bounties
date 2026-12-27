@@ -6,6 +6,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoardScreenLayoutTest {
     @Test
+    void playerJobsToolbarFitsAcrossGuiScales() {
+        // Minecraft minimum, the wrap boundary and the 1920px screenshot at GUI scale 4.
+        assertTrue(BoardBrowserLayout.wrapJobs(209));
+        assertTrue(BoardBrowserLayout.wrapJobs(352));
+        assertFalse(BoardBrowserLayout.wrapJobs(353));
+        assertFalse(BoardBrowserLayout.wrapJobs(358));
+        for (int width = 209; width <= 550; width++) {
+            boolean wrap = BoardBrowserLayout.wrapJobs(width);
+            int fixed = BoardBrowserLayout.VIEW_WIDTH + BoardBrowserLayout.ADD_WIDTH
+                    + (wrap ? 2 * 4 : 75 + 70 + 4 * 4);
+            assertTrue(width - fixed >= 88, "search clipped at " + width);
+        }
+    }
+
+    @Test
     void compactEditorUsesTheWholeColumn() {
         assertEquals(205, BoardBrowserLayout.editorWidth(320 - 12 - 73 - 26 - 4));
         assertTrue(BoardBrowserLayout.editorWidth(335) >= 180);

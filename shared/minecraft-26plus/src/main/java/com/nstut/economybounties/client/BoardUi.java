@@ -19,6 +19,7 @@ final class BoardUi {
     static final class BoardButton extends ButtonWidget {
         private BoardButton(String label) {
             super(label);
+            height(16);
         }
 
         BoardButton onClick(Runnable action) {
@@ -32,8 +33,8 @@ final class BoardUi {
             var colors = theme().colors();
             // The fill can ease out after pointer exit. The bright edge must disappear immediately.
             int edge = UiRender.mix(colors.surfaceRaised(), colors.onSurface(), enabled ? 0.24F : 0.10F);
-            if (enabled && isHovered()) edge = 0xFFFFFFFF;
-            else if (enabled && focused) edge = 0xFF56D9EF;
+            if (enabled && isHovered()) edge = colors.onSurface();
+            else if (enabled && focused) edge = colors.primary();
             return new ButtonAppearance.Paint(paint.fill(), edge, paint.text(), paint.secondaryText());
         }
     }
@@ -45,7 +46,7 @@ final class BoardUi {
     static UIComponent money(String amount) {
         // Preserve fractional rewards and unfinished edits verbatim across Economy versions.
         String value = amount == null || amount.isBlank() ? "0" : amount;
-        return Ui.row(coin(8), Ui.text(value).color(0xFFFFAA00).nowrap().ellipsis(true).flex())
+        return Ui.row(coin(8), Ui.text(value).nowrap().ellipsis(true).flex())
                 .align(Alignment.CENTER).gap(3).tooltip(value);
     }
 }

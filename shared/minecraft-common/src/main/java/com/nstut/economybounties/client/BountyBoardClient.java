@@ -1,11 +1,14 @@
 package com.nstut.economybounties.client;
 
+import com.nstut.economy.client.EconomyUiThemeMode;
+import com.nstut.economy.client.MarketClientPreferences;
 import com.nstut.economybounties.board.BoardRequest;
 import com.nstut.economybounties.board.BoardCodec;
 import com.nstut.economybounties.board.BoardBrowserLayout;
 import com.nstut.economybounties.board.BoardScreenKeyPolicy;
 import com.nstut.economybounties.board.BoardSnapshot;
 import com.nstut.economybounties.network.BountyNetwork;
+import com.nstut.openui.api.ButtonWidget;
 import com.nstut.openui.api.HStack;
 import com.nstut.openui.controls.Badge;
 import com.nstut.openui.api.UIComponent;
@@ -248,10 +251,10 @@ public final class BountyBoardClient {
                 default -> tr("no_player_jobs");
             };
             return Ui.card(Ui.column(Ui.heading(filtered ? tr("no_matches") : msg),
-                    filtered ? BoardUi.button(tr("clear_filters"), this::resetFilters).small()
+                    centeredRow(filtered ? BoardUi.button(tr("clear_filters"), this::resetFilters).small()
                     : postsTab ? BoardUi.button(tr("post_job"), () -> switchTab("Create")).small()
                     : tab.get().equals("Orders") ? Ui.text(tr("check_back_later"))
-                    : BoardUi.button(tr("browse_orders"), () -> switchTab("Orders")).small()).gap(6))
+                    : BoardUi.button(tr("browse_orders"), () -> switchTab("Orders")).small())).gap(6))
                     .padding(7).height(height);
         }
 
@@ -319,14 +322,10 @@ public final class BountyBoardClient {
 
         private int mainWidth() { return Math.max(130, uiWidth() - sideWidth() - 26); }
         private int mainHeight() { return Math.max(110, uiHeight() - 21); }
-        // An explicit viewport is essential: OpenUI's VStack measures a
-        // SignalSwitcher using preferred (intrinsic) height, which is only one
-        // VirtualGrid row. Without a height on the switcher *and* its browser
-        // row, the outer card stays tall while all content stops halfway down.
-        // Allocate only the actual compact header, not an invisible notice row.
-        private int contentHeight() { return Math.max(70, mainHeight() - 44); }
-        private int orderBrowserHeight() { return Math.max(50, contentHeight() - (mainWidth() < 340 ? 84 : 56)); }
-        private int bountyBrowserHeight() { return Math.max(50, contentHeight() - (mainWidth() < 340 ? 57 : 29)); }
+        // The switchers need explicit heights even when their first child is a virtual grid.
+        private int contentHeight() { return mainHeight() - 22; }
+        private int orderBrowserHeight() { return contentHeight() - (mainWidth() < 340 ? 66 : 44); }
+        private int bountyBrowserHeight() { return contentHeight() - (BoardBrowserLayout.wrapJobs(mainWidth()) ? 44 : 22); }
 
         /**
          * UiScreen has no inventory menu, so it does not close on the inventory
@@ -381,54 +380,75 @@ public final class BountyBoardClient {
             return true;
         }
 
+        private UIComponent themeButton() {
+            var button = new ButtonWidget("").secondary().height(16);
+            Runnable update = () -> {
+                var mode = MarketClientPreferences.getThemeMode();
+                uiRuntime().theme(mode.toOpenUiTheme());
+                button.setLabel(Component.translatable(mode == EconomyUiThemeMode.DARK
+                        ? "ui.economy.theme.light_label" : "ui.economy.theme.dark_label"));
+            };
+            update.run();
+            return button.onPress(() -> {
+                MarketClientPreferences.setThemeMode(MarketClientPreferences.getThemeMode().next());
+                update.run();
+            });
+        }
+
+        private UIComponent header() {
+            // Share one line so notices never move the search field or reset editor focus.
+            return centeredRow(
+                    Ui.component(() -> {
+                        String message = notice.get();
+                        if (message.isBlank()) {
+                            String current = tab.get();
+                            String heading = switch (current) {
+                                case "Generated" -> tr("my_jobs");
+                                case "Posted" -> tr("player_jobs");
+                                case "Create" -> tr("post_job");
+                                default -> tr("orders");
+                            };
+                            return List.of(Ui.node("heading", current,
+                                    () -> Ui.heading(heading).nowrap().ellipsis(true).tooltip(heading)));
+                        }
+                        return List.of(Ui.node("notice", message, () -> {
+                            int marker = message.indexOf('\uE000');
+                            if (marker < 0) return Ui.text(message).nowrap().ellipsis(true).tooltip(message);
+                            return centeredRow(Ui.text(message.substring(0, marker)).nowrap().ellipsis(true)
+                                            .maxWidth(mainWidth() / 3), BoardUi.coin(9),
+                                    Ui.text(message.substring(marker + 1)).nowrap().ellipsis(true).flex())
+                                    .gap(2).tooltip(message.replace("\uE000", ""));
+                        }));
+                    }).flex(),
+                    Ui.component(() -> {
+                        if (detail.get()) return List.of(Ui.node("back", "true",
+                                () -> BoardUi.button(tr("back"), this::onClose).small()));
+                        String label = pageLabel.get();
+                        if (label.isEmpty() || !query(tab.get()).equals(remote.get().orElse(null))) return List.of();
+                        return List.of(Ui.node("pager", label, () -> centeredRow(
+                                BoardUi.button("<", () -> turn(-1)).small().width(20),
+                                Ui.text(label).nowrap().ellipsis(true).tooltip(label).flex(),
+                                BoardUi.button(">", () -> turn(1)).small().width(20)).gap(3)));
+                    }).maxWidth(94),
+                    BoardUi.button(tr("refresh"), () -> send(BoardRequest.refresh())).small()
+            ).gap(4).height(18);
+        }
+
         @Override protected UIComponent buildUI() {
             int side = sideWidth(), contentWidth = mainWidth(), height = mainHeight();
             UIComponent sidebar = Ui.column(
-                    Ui.heading(tr("bounties")).nowrap().ellipsis(true).tooltip(tr("1_4_tabs_arrows_select_page_up_down")),
+                    centeredRow(Ui.heading(tr("bounties")).nowrap().ellipsis(true).flex()
+                            .tooltip(tr("1_4_tabs_arrows_select_page_up_down"))).height(18),
                     Ui.divider(),
                     navButton(tr("orders"), "Orders"),
                     navButton(tr("my_jobs"), "Generated"),
                     navButton(tr("player_jobs"), "Posted"),
                     navButton(tr("post_job"), "Create"),
-                    Ui.spacer(), height >= 255 ? sidebarOverview() : Ui.spacer()
-            ).gap(5).width(side).height(height);
+                    height >= 218 ? sidebarOverview() : Ui.spacer().height(0),
+                    Ui.spacer(), themeButton()
+            ).gap(3).width(side).height(height);
             UIComponent main = Ui.column(
-                    centeredRow(
-                            Ui.component(() -> {
-                                String current = tab.get();
-                                String heading = switch (current) {
-                                    case "Generated" -> tr("my_jobs");
-                                    case "Posted" -> tr("player_jobs");
-                                    case "Create" -> tr("post_job");
-                                    default -> tr("orders");
-                                };
-                                return List.of(Ui.node("active-tab-heading", current,
-                                        () -> Ui.heading(heading)));
-                            }),
-                            Ui.spacer(),
-                            Ui.component(() -> detail.get()
-                                    ? List.of(Ui.node("back", "true", () -> BoardUi.button(tr("back"), this::onClose).small()))
-                                    : List.of()),
-                            BoardUi.button(tr("refresh"), () -> send(BoardRequest.refresh())).small()
-                    ).gap(4).height(18),
-                    centeredRow(Ui.component(() -> {
-                                String message = notice.get();
-                                return List.of(Ui.node("notice", message, () -> {
-                                    int marker = message.indexOf('\uE000');
-                                    if (marker < 0) return Ui.text(message).nowrap().ellipsis(true).tooltip(message);
-                                    return centeredRow(Ui.text(message.substring(0, marker)), BoardUi.coin(9),
-                                            Ui.text(message.substring(marker + 1)).nowrap().ellipsis(true).flex())
-                                            .gap(2).tooltip(message.replace("\uE000", ""));
-                                }));
-                            }).flex(),
-                            Ui.component(() -> {
-                                String label = pageLabel.get();
-                                if (label.isEmpty() || !query(tab.get()).equals(remote.get().orElse(null)) || detail.get()) return List.of();
-                                return List.of(Ui.node("pager", label, () -> centeredRow(
-                                        BoardUi.button("<", () -> turn(-1)).small(), Ui.text(label),
-                                        BoardUi.button(">", () -> turn(1)).small()).gap(3)));
-                            })
-                    ).gap(3).height(16),
+                    header(),
                     Ui.switcher(detail)
                             .when(true, this::compactDetails)
                             .when(false, () -> Ui.switcher(tab)
@@ -437,7 +457,7 @@ public final class BountyBoardClient {
                                     .when("Posted", this::postedPanel)
                                     .when("Create", this::createPanel).height(contentHeight()))
                             .height(contentHeight())
-            ).gap(5).width(contentWidth).height(height);
+            ).gap(4).width(contentWidth).height(height);
             return Ui.card(centeredRow(sidebar, main).gap(7))
                     .padding(7).elevated(true).height(uiHeight());
         }
@@ -462,14 +482,12 @@ public final class BountyBoardClient {
             return Ui.component(() -> {
                 String selected = tab.get();
                 return List.of(Ui.node("nav", destination + selected, () -> {
-                    // Text-only navigation: numbered prefixes suggest steps
-                    // where none exist and steal space from the actual labels.
-                    return Ui.card(Ui.text(caption).nowrap().ellipsis(true))
-                            .padding(5).elevated(false)
-                            .selected(destination.equals(selected))
-                            .onClick(() -> switchTab(destination));
+                    var button = BoardUi.button(caption, () -> switchTab(destination))
+                            .secondary().alignLeft().activeIndicator().height(18);
+                    button.setActive(destination.equals(selected));
+                    return button;
                 }));
-            }).width(sideWidth()).height(27);
+            }).width(sideWidth()).height(18);
         }
 
         private UIComponent sidebarOverview() {
@@ -486,7 +504,7 @@ public final class BountyBoardClient {
                                 overviewCount(tr("jobs"), jobs),
                                 overviewCount(tr("posts"), community)
                         ).gap(3)).padding(4).elevated(false)));
-            }).height(88).width(sideWidth() - 6);
+            }).height(76).width(sideWidth());
         }
 
         private UIComponent overviewCount(String label, long value) {
@@ -526,47 +544,47 @@ public final class BountyBoardClient {
             }).height(panelHeight).fillWidth();
 
             if (mainWidth() < 340) {
-                int half = (mainWidth() - 6) / 2;
+                int half = (mainWidth() - 3) / 2;
                 return Ui.column(
-                        centeredRow(Ui.textField(orderSearch).maxLength(128).placeholder(tr("search")).flex(), viewToggle(orderView)).gap(3).height(24),
+                        centeredRow(Ui.textField(orderSearch).maxLength(128).placeholder(tr("search")).flex(), viewToggle(orderView)).gap(3).height(18),
                         centeredRow(Ui.select(orderScope).option(tr("all"), "All").option(tr("personal"), "Personal")
                                 .option(tr("global"), "Global").width(half),
                                 Ui.select(orderType).option(tr("all_types"), "All").option(tr("normal"),"Normal")
-                                .option(tr("special"),"Special").width(half)).gap(3).height(24),
+                                .option(tr("special"),"Special").width(half)).gap(3).height(18),
                         centeredRow(Ui.select(orderStatus).option(tr("all"),"All").option(tr("ready"),"Ready")
                                 .option(tr("available"),"Available").option(tr("taken"),"Taken")
                                 .option(tr("restocking"),"Restocking").width(half),
                                 Ui.select(orderSort).option(tr("ready_first"),"Ready").option(tr("reward"),"Reward")
-                                .option(tr("soonest"),"Time").option(tr("item"),"Item").width(half)).gap(3).height(24),
+                                .option(tr("soonest"),"Time").option(tr("item"),"Item").width(half)).gap(3).height(18),
                         body).gap(4).height(contentHeight());
             }
             return Ui.column(
                     centeredRow(
                             Ui.textField(orderSearch).maxLength(128).placeholder(tr("search_item_or_order"))
-                                    .width(Math.max(80, mainWidth() - 206)),
+                                    .flex(),
                             Ui.select(orderScope).option(tr("all_scopes"), "All").option(tr("personal"), "Personal")
                                     .option(tr("global"), "Global").width(92),
                             Ui.select(orderType).option(tr("all_types"), "All").option(tr("normal"), "Normal")
                                     .option(tr("special"), "Special").width(92)
-                    ).gap(4).height(24),
+                    ).gap(4).height(18),
                     centeredRow(
                             Ui.select(orderStatus).option(tr("any_status"), "All").option(tr("ready"), "Ready")
                                     .option(tr("available"), "Available").option(tr("taken"), "Taken")
-                                    .option(tr("restocking"), "Restocking").width(106),
+                                    .option(tr("restocking"), "Restocking").flex(),
                             Ui.select(orderSort).option(tr("ready_first"), "Ready").option(tr("reward"), "Reward")
-                                    .option(tr("soonest"), "Time").option(tr("item_a_z"), "Item").width(106),
+                                    .option(tr("soonest"), "Time").option(tr("item_a_z"), "Item").flex(),
                             viewToggle(orderView)
-                    ).gap(3).height(24),
+                    ).gap(3).height(18),
                     body
             ).gap(4).height(contentHeight());
         }
 
         private UIComponent orderBrowser(String mode, int panelHeight) {
-            int availableWidth = Math.max(145, mainWidth() - 10);
+            int availableWidth = mainWidth();
             boolean grid = "Grid".equals(mode);
             int browserWidth = compact() ? availableWidth
                     : BoardBrowserLayout.browserWidth(availableWidth, grid);
-            int detailWidth = availableWidth - browserWidth - 6;
+            int detailWidth = compact() ? availableWidth : availableWidth - browserWidth - 6;
 
             UIComponent browser = grid
                     ? Ui.virtualGrid(orderRows, this::orderGridCard)
@@ -610,14 +628,14 @@ public final class BountyBoardClient {
                             Ui.text(o.quantity() + " " + readableItem(o.item()))
                                     .nowrap().ellipsis(true).tooltip(o.title()).flex()).gap(3),
                     centeredRow(BoardUi.money(o.reward()).flex(),
-                            Ui.text(compactRarity(o.rarity())).nowrap().ellipsis(true)).gap(2),
+                            Ui.text(compactRarity(o.rarity())).nowrap().ellipsis(true)
+                                    .maxWidth(46).tooltip(compactRarity(o.rarity()))).gap(2),
                     centeredRow(Ui.text(compactScope(o.scope()) + (o.special() ? " ★" : ""))
-                                    .nowrap().ellipsis(true),
-                            Ui.spacer(),
+                                    .nowrap().ellipsis(true).flex(),
                             Ui.text(o.inInventory() + "/" + o.quantity())
-                                    .nowrap().ellipsis(true)).gap(2),
+                                    .nowrap().ellipsis(true).tooltip(o.inInventory() + "/" + o.quantity())).gap(2),
                     Ui.progress(Signals.of(ratio)).height(5),
-                    Ui.text(Signals.computed(() -> { clock.get(); return shortOrderTime(o); })).nowrap().ellipsis(true)
+                    Ui.text(Signals.computed(() -> shortOrderTime(o))).nowrap().ellipsis(true)
             ).gap(2)).padding(3).selected(row.selected()).elevated(false)
                     .onClick(() -> chooseOrder(o));
         }
@@ -686,8 +704,7 @@ public final class BountyBoardClient {
                 content.add(Ui.divider());
                 content.add(centeredRow(
                         OrderItemIcons.icon(order.item()),
-                        Ui.heading("Need " + order.quantity()),
-                        Ui.spacer(),
+                        Ui.heading("Need " + order.quantity()).nowrap().ellipsis(true).flex(),
                         Ui.badge(Component.literal(order.inInventory() + "/" + order.quantity()),
                                 isReady(order) ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL)
                 ).gap(3));
@@ -703,11 +720,6 @@ public final class BountyBoardClient {
             content.add(BoardUi.money(order.reward()));
             if (isReady(order)) content.add(Ui.text(tr("fulfill_uses_plain_items_and_pays_now_accept")));
             content.add(Ui.text(Signals.computed(() -> { clock.get(); return orderTime(order); })));
-            if (order.canAccept()) content.add(Ui.text(switch (order.timer()) {
-                case "ACCEPT" -> "Delivery clock begins on acceptance";
-                case "OFFER" -> "Rush deadline already active";
-                default -> "No delivery deadline";
-            }));
 
             List<UIComponent> actions = new ArrayList<>();
             if (order.canAccept()) {
@@ -721,7 +733,7 @@ public final class BountyBoardClient {
                 if (order.canDiscard()) actions.add(BoardUi.button(tr("discard"), () ->
                         send(BoardRequest.order(
                                 BoardRequest.Action.DISCARD_ORDER, order.board(), order.slot(),
-                                order.offerId()))).ghost().small());
+                                order.offerId()))).secondary().small());
             } else if ("TAKEN".equals(order.status())) {
                 actions.add(BoardUi.button(tr("my_jobs"), () -> switchTab("Generated")).primary().small());
             }
@@ -815,7 +827,7 @@ public final class BountyBoardClient {
                     bountyToolbar(false),
                     bountyBrowser(visibleContracts, contractRows,
                             contractSelection, contractView, panelHeight, false)
-            ).gap(5).height(contentHeight());
+            ).gap(4).height(contentHeight());
         }
 
         private UIComponent postedPanel() {
@@ -824,7 +836,7 @@ public final class BountyBoardClient {
                     bountyToolbar(true),
                     bountyBrowser(visiblePosted, postedRows,
                             postedSelection, postedView, panelHeight, true)
-            ).gap(5).height(contentHeight());
+            ).gap(4).height(contentHeight());
         }
 
         private UIComponent bountyToolbar(boolean postedTab) {
@@ -839,35 +851,32 @@ public final class BountyBoardClient {
                     : Ui.select(status).option(tr("all"), "All").option(tr("active"), "Active")
                             .option(tr("claimable"), "Claimable").option(tr("completed"), "Completed")
                             .option(tr("expired"), "Expired").width(75);
-            if (mainWidth() < 340) {
-                return Ui.column(centeredRow(Ui.textField(search).maxLength(128).placeholder(tr("search")).flex(), viewToggle(view))
-                                .gap(3).height(24),
-                        centeredRow(statusFilter, Ui.select(sort).option(tr("expiry"), "Expiry")
-                                .option(tr("reward"),"Reward").option(tr("progress"),"Progress").flex()).gap(3).height(24)
-                ).gap(4).height(52);
-            }
-            return centeredRow(
-                    Ui.textField(search).maxLength(128).placeholder(postedTab
-                            ? tr("search_player_bounties") : tr("search_accepted_jobs"))
-                            .width(Math.max(87, mainWidth() - 268)),
-                    statusFilter,
-                    Ui.select(sort).option(tr("expiry"), "Expiry").option(tr("reward"), "Reward")
-                            .option(tr("progress"), "Progress").width(70),
-                    viewToggle(view),
-                    postedTab ? BoardUi.button("+", () -> switchTab("Create")).primary().small() : Ui.spacer()
-            ).gap(4).height(24);
+            UIComponent sortFilter = Ui.select(sort).option(tr("expiry"), "Expiry")
+                    .option(tr("reward"), "Reward").option(tr("progress"), "Progress").width(70);
+            boolean wrap = BoardBrowserLayout.wrapJobs(mainWidth());
+            UIComponent field = Ui.textField(search).maxLength(128).placeholder(
+                    mainWidth() < 400 ? tr("search") : postedTab
+                            ? tr("search_player_bounties") : tr("search_accepted_jobs")).flex();
+            HStack row = wrap ? centeredRow(field, viewToggle(view))
+                    : centeredRow(field, statusFilter, sortFilter, viewToggle(view));
+            if (postedTab) row.child(BoardUi.button("+", () -> switchTab("Create")).primary().small()
+                    .width(BoardBrowserLayout.ADD_WIDTH).tooltip(tr("post_job")));
+            row.gap(4).height(18);
+            if (!wrap) return row;
+            return Ui.column(row, centeredRow(statusFilter.flex(), sortFilter.flex()).gap(4).height(18))
+                    .gap(4).height(40);
         }
 
         private UIComponent viewToggle(Signal<String> view) {
             return Ui.switcher(view)
                     .when("Grid", () -> centeredRow(
-                            BoardUi.button(tr("grid"), () -> view.set("Grid")).primary().small(),
-                            BoardUi.button(tr("list"), () -> view.set("List")).small()
+                            BoardUi.button(tr("grid"), () -> view.set("Grid")).primary().small().width(40),
+                            BoardUi.button(tr("list"), () -> view.set("List")).small().width(40)
                     ).gap(2))
                     .when("List", () -> centeredRow(
-                            BoardUi.button(tr("grid"), () -> view.set("Grid")).small(),
-                            BoardUi.button(tr("list"), () -> view.set("List")).primary().small()
-                    ).gap(2));
+                            BoardUi.button(tr("grid"), () -> view.set("Grid")).small().width(40),
+                            BoardUi.button(tr("list"), () -> view.set("List")).primary().small().width(40)
+                    ).gap(2)).width(BoardBrowserLayout.VIEW_WIDTH).height(16);
         }
 
         private UIComponent bountyBrowser(
@@ -887,9 +896,9 @@ public final class BountyBoardClient {
         private UIComponent jobLayout(Computed<List<BoardSnapshot.BountyEntry>> filtered,
                                       Computed<List<BountyRow>> rows, Signal<String> selectedId,
                                       Signal<String> view, int height) {
-            int availableWidth = mainWidth() - 8;
+            int availableWidth = mainWidth();
             int browserWidth = compact() ? availableWidth : (availableWidth * 51) / 100;
-            int detailWidth = availableWidth - browserWidth - 6;
+            int detailWidth = compact() ? availableWidth : availableWidth - browserWidth - 6;
             UIComponent browse = Ui.switcher(view)
                     .when("Grid", () -> Ui.virtualGrid(rows, this::bountyGridCard)
                             .key(row -> row.bounty().id()).minCellWidth(96)
@@ -919,8 +928,7 @@ public final class BountyBoardClient {
                             Ui.text(b.title()).nowrap().ellipsis(true).tooltip(b.title()).flex()).gap(4),
                     BoardUi.money(b.reward()),
                     centeredRow(
-                            Ui.text(b.status()).nowrap().ellipsis(true),
-                            Ui.spacer(),
+                            Ui.text(b.status()).nowrap().ellipsis(true).flex().tooltip(b.status()),
                             Ui.text(b.ownedByPlayer() ? "Mine" : " ").nowrap()
                     ).gap(2),
                     Ui.progress(Signals.of(bountyProgress(b))).height(6),
@@ -969,11 +977,14 @@ public final class BountyBoardClient {
                             ? Ui.badge(Component.literal("Mine"), Badge.Variant.PRIMARY)
                             : Ui.spacer()
             ).gap(3));
+            content.add(centeredRow(
+                    BoardUi.money(bounty.reward()).flex(), Ui.icon(new ItemStack(Items.CLOCK)).size(16),
+                    Ui.text(Signals.computed(() -> { clock.get(); return countdown(bounty.expiresAtEpochSecond()); })).nowrap().ellipsis(true)
+            ).gap(4));
             if (!bounty.subtitle().isBlank()) content.add(
                     Ui.text(bounty.subtitle()).nowrap().ellipsis(true).tooltip(bounty.subtitle()));
             if (!bounty.description().isBlank()) content.add(
-                    Ui.text(bounty.description()).nowrap().ellipsis(true)
-                            .tooltip(bounty.description()));
+                    Ui.text(bounty.description()));
             content.add(Ui.divider());
             content.add(centeredRow(Ui.icon(new ItemStack(Items.CHEST)).size(18),
                     Ui.heading(tr("objectives")), Ui.spacer(),
@@ -982,9 +993,7 @@ public final class BountyBoardClient {
             for (BoardSnapshot.ObjectiveEntry objective : bounty.objectives()) {
                 List<UIComponent> pieces = new ArrayList<>();
                 pieces.add(centeredRow(
-                        objective.type().contains("kill_entity")
-                                ? Ui.icon("☠", 0xE0B3A0)
-                                : OrderItemIcons.icon(objective.target()),
+                        objectiveIcon(objective.type(), objective.target()),
                         Ui.text(objectiveLabel(objective.type()) + " " + readableItem(objective.target()) + " "
                                 + objective.progress() + "/" + objective.targetAmount()).flex()
                 ).gap(5));
@@ -1004,11 +1013,6 @@ public final class BountyBoardClient {
                 content.add(Ui.card(Ui.column(pieces.toArray(UIComponent[]::new))
                         .gap(3)).padding(5));
             }
-            content.add(Ui.divider());
-            content.add(centeredRow(
-                    BoardUi.money(bounty.reward()).flex(), Ui.icon(new ItemStack(Items.CLOCK)).size(16),
-                    Ui.text(Signals.computed(() -> { clock.get(); return countdown(bounty.expiresAtEpochSecond()); })).nowrap().ellipsis(true)
-            ).gap(4));
             List<UIComponent> actions = new ArrayList<>();
             if (bounty.objectives().size() == 1 && bounty.objectives().get(0).deliverable()) {
                 BoardSnapshot.ObjectiveEntry objective = bounty.objectives().get(0);
@@ -1051,7 +1055,7 @@ public final class BountyBoardClient {
         }
 
         private UIComponent createPanel() {
-            int width = Math.max(120, mainWidth() - 4);
+            int width = mainWidth();
             int height = contentHeight();
             int body = height - 24;
             boolean compact = width < 335;
@@ -1094,9 +1098,9 @@ public final class BountyBoardClient {
             if ("funded".equals(step)) {
                 buttons.add(BoardUi.button(keptEdits ? "Edit draft" : "New", this::editDraft).small());
                 if (!keptEdits && fundedDraft != null)
-                    buttons.add(BoardUi.button(width < 200 ? "Copy" : tr("duplicate_as_draft"), this::duplicateFunded).small()
+                    buttons.add(BoardUi.button(width < 246 ? "Copy" : tr("duplicate_as_draft"), this::duplicateFunded).small()
                             .tooltip(tr("copy_this_job_to_a_new_draft_this")));
-                buttons.add(BoardUi.button(width < 200 ? "Jobs" : tr("view_jobs"), () -> {
+                buttons.add(BoardUi.button(width < 246 ? "Jobs" : tr("view_jobs"), () -> {
                     editDraft();
                     switchTab("Posted");
                 }).primary().small());
@@ -1226,7 +1230,7 @@ public final class BountyBoardClient {
                         return List.of(Ui.node("draft-icon", id, () -> OrderItemIcons.icon(id).size(18)));
                     }).width(18).height(18), Ui.text(tr("icon")).flex(),
                             BoardUi.button(tr("held"), () -> useHeldItem(icon)).small().tooltip(tr("use_your_main_hand_item")),
-                            BoardUi.button(tr("id"), () -> customIconEditor.set(!customIconEditor.get())).small()
+                            BoardUi.button(tr("id"), () -> customIconEditor.set(!customIconEditor.get())).small().width(28)
                                     .tooltip(tr("edit_the_item_id"))).gap(2),
                     Ui.component(() -> {
                         String id = icon.get();
@@ -1327,7 +1331,7 @@ public final class BountyBoardClient {
                     ),
                     centeredRow(
                             BoardUi.button(tr("id"), () -> form.customTarget.set(!form.customTarget.get()))
-                                    .small().tooltip(tr("edit_target_id")),
+                                    .small().width(28).tooltip(tr("edit_target_id")),
                             Ui.component(() -> {
                                 String type = form.type.get();
                                 boolean held = type.endsWith(":deliver_item") || type.endsWith(":craft_item");
@@ -1336,7 +1340,7 @@ public final class BountyBoardClient {
                                                 .tooltip(tr("use_your_main_hand_item"))
                                         : Ui.spacer().height(1)));
                             }).flex(),
-                            BoardUi.button(tr("x"), () -> removeObjectiveForm(form)).danger().small()
+                            BoardUi.button(tr("x"), () -> removeObjectiveForm(form)).danger().small().width(22)
                                     .tooltip(tr("remove_this_objective"))
                     ).gap(2),
                     Ui.component(() -> {
@@ -1496,12 +1500,12 @@ public final class BountyBoardClient {
                     rows.add(paymentLine(reward.get()));
                     rows.add(Ui.text("Lasts " + friendlyLifetime(lifetime.get())));
                     if (!description.get().isBlank()) rows.add(Ui.text(description.get()));
-                    addAudience(rows, publicAccess.get(), split(allowedPlayers.get()), split(allowedGroups.get()),
-                            split(deniedPlayers.get()), progressionGroup.get(), minLevel.get(), maxLevel.get());
                     rows.add(Ui.divider());
                     rows.add(Ui.heading(tr("objectives")));
                     for (ObjectiveForm f : objectiveForms.get())
                         rows.add(objectiveSummary(f.type.get(), f.target.get(), f.quantity().get()));
+                    addAudience(rows, publicAccess.get(), split(allowedPlayers.get()), split(allowedGroups.get()),
+                            split(deniedPlayers.get()), progressionGroup.get(), minLevel.get(), maxLevel.get());
                     return scrollCard(rows, width, height);
                 }));
             }).width(width).height(height);
@@ -1509,13 +1513,13 @@ public final class BountyBoardClient {
 
         private UIComponent paymentLine(String amount) {
             return centeredRow(BoardUi.coin(16), Ui.text(amount.isBlank() ? "Set reward" : amount)
-                    .tooltip(amount)).gap(4).height(18);
+                    .nowrap().ellipsis(true).flex().tooltip(amount)).gap(4).height(18);
         }
 
         private static UIComponent objectiveSummary(String type, String target, String count) {
             String units = type.endsWith(":deliver_fluid") ? " buckets of " : " x ";
             String label = objectiveLabel(type) + " · " + count + units + readableItem(target);
-            return centeredRow(objectiveIcon(type, target), Ui.text(label).nowrap().ellipsis(true).flex()).gap(4)
+            return centeredRow(objectiveIcon(type, target), Ui.text(label).flex()).gap(4)
                     .tooltip(label + " (" + target + ")");
         }
 
@@ -1557,14 +1561,15 @@ public final class BountyBoardClient {
                     ? tr("retry_checks_the_original_job_using_the_same")
                     : tr("confirm_to_reserve_this_reward_from_your_economy")));
             rows.add(Ui.text("Duration: " + friendlyLifetime(Long.toString(job.lifetimeMinutes()))));
-            var a = job.audience();
-            addAudience(rows, a.publicAccess(), a.allowedPlayers(), a.allowedGroups(), a.deniedPlayers(),
-                    a.progressionGroup(), Integer.toString(a.minLevel()), Integer.toString(a.maxLevel()));
+            rows.add(Ui.heading(tr("objectives")));
             for (var objective : job.objectives()) {
                 boolean fluid = objective.type().endsWith(":deliver_fluid");
                 rows.add(objectiveSummary(objective.type(), objective.target(),
                         Long.toString(fluid ? objective.amount() / 1000 : objective.amount())));
             }
+            var a = job.audience();
+            addAudience(rows, a.publicAccess(), a.allowedPlayers(), a.allowedGroups(), a.deniedPlayers(),
+                    a.progressionGroup(), Integer.toString(a.minLevel()), Integer.toString(a.maxLevel()));
             if (pending) {
                 rows.add(Ui.divider());
                 rows.add(Ui.text(tr("only_start_over_after_checking_your_jobs_and")));
