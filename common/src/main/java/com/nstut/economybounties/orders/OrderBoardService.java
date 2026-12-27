@@ -192,6 +192,8 @@ public final class OrderBoardService {
                 BountyView view = generated.get(slot.claimant, instanceId(slot, slot.claimant), now).orElse(null);
                 if (view != null && slot.restockAt == 0
                         && (view.status() == BountyStatus.CLAIMED
+                            // The completed job owns its payout independently of the offer slot.
+                            || (board.scope() == OrderBoardDefinition.Scope.SHARED && view.status() == BountyStatus.COMPLETED)
                             || view.status() == BountyStatus.CANCELLED
                             || view.status() == BountyStatus.EXPIRED)) {
                     long end = view.settledAt() != null ? view.settledAt().getEpochSecond()

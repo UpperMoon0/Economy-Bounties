@@ -129,6 +129,29 @@ class OrderBoardServiceTest {
     }
 
     @Test
+    void completedSharedOrderRestocksWithoutForfeitingUnclaimedReward() {
+        var board = config(OrderBoardDefinition.Scope.SHARED, OrderBoardDefinition.Timer.OFFER, 1);
+        var payouts = new AtomicInteger();
+        var generated = service(temp, payouts);
+        var orders = new OrderBoardService(temp, 42, generated);
+        orders.replaceDefinitions(List.of(board));
+        var offer = orders.list(A, 0, NOW).get(0);
+        orders.accept(A, 0, board.id(), 0, UUID.fromString(offer.offerId()), NOW);
+        var job = generated.list(A, NOW).get(0);
+        generated.recordProgress(new ProgressEvent(A, BuiltinObjectiveTypes.DELIVER_ITEM,
+                "minecraft:wheat", 3, Map.of()), NOW.plusSeconds(1));
+        assertEquals("RESTOCKING", orders.list(B, 0, NOW.plusSeconds(2)).get(0).status());
+        var restarted = new OrderBoardService(temp, 42, generated);
+        restarted.replaceDefinitions(List.of(board));
+        var next = restarted.list(B, 0, NOW.plusSeconds(8)).get(0);
+        assertTrue(next.canAccept());
+        assertNotEquals(offer.offerId(), next.offerId());
+        assertEquals(BountyService.ClaimResult.Status.PAID,
+                generated.claim(A, job.instanceId(), NOW.plusSeconds(9)).status());
+        assertEquals(1, payouts.get());
+    }
+
+    @Test
     void sharedBoardClaimIsExclusiveAndStaleClicksAreRejected() {
         var board = config(OrderBoardDefinition.Scope.SHARED,OrderBoardDefinition.Timer.OFFER,1);
         var generated = service(temp,new AtomicInteger());

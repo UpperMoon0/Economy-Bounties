@@ -35,7 +35,7 @@ If a payment is unconfirmed, choose **Retry** to check the original submission u
 
 Search and sort offers or filter by readiness. **Personal** offers belong to you. **Global** offers go to the first eligible player who accepts. The **Normal / Special** filter works independently of scope. A datapack can mark either kind of board with `"special": true`.
 
-Orders rotate automatically. An accepted slot stays occupied until the job is claimed, cancelled or expires. A personal board can also allow discards. The configured cooldown then determines when the next order appears.
+Orders rotate automatically. Personal slots begin their cooldown on claim, cancellation or expiry. Global slots can also start restocking when the board observes completed work, so an offline player can claim their reward later without blocking the next offer. A personal board can also allow discards. The configured cooldown then determines when the next order appears.
 
 The server combines weighted item and reward pools, then calculates the payout from an Economy Market quote or the configured reference price. It checks inventory, eligibility and payment state before applying an action. The bundled `economy_bounties:example_board` is an engine example. Playable offers come from the order-board pools.
 
