@@ -599,14 +599,14 @@ public final class BountyBoardClient {
         }
 
         private static UIComponent scope(BoardSnapshot.OrderEntry o) {
-            return mark(o.scope().equals("SHARED") ? Mark.TEAM : Mark.PERSON)
+            return mark(o.scope().equals("SHARED") ? Mark.GLOBE : Mark.PERSON)
                     .tooltip(compactScope(o.scope()));
         }
 
         private UIComponent orderGridCard(OrderRow row) {
             var o = row.order();
             String name = readableItem(o.item());
-            String stock = "Bag " + o.inInventory() + "/" + o.quantity();
+            String stock = "Inventory " + o.inInventory() + "/" + o.quantity();
             return Ui.card(Ui.column(
                     centeredRow(OrderItemIcons.icon(o.item()).tooltip(name), line("×" + o.quantity()).flex(),
                             scope(o), o.special() ? mark(Mark.STAR).tooltip("Special") : Ui.spacer().width(0)).gap(2),
@@ -630,9 +630,9 @@ public final class BountyBoardClient {
             return Ui.card(Ui.column(
                     centeredRow(OrderItemIcons.icon(o.item()), line(o.quantity() + " × " + readableItem(o.item())).flex(),
                             mark(Mark.ARROW), BoardUi.money(o.reward()).width(65)).gap(3),
-                    centeredRow(scope(o), o.special() ? mark(Mark.STAR) : Ui.spacer().width(0),
-                            line(o.canAccept() ? o.inInventory() + "/" + o.quantity() + " in bag"
-                                    : shortStatus(o.status())).flex(), orderClock(o).width(76)).gap(3),
+                    centeredRow(scope(o), o.special() ? mark(Mark.STAR).tooltip("Special") : Ui.spacer().width(0),
+                            line(o.canAccept() ? o.inInventory() + "/" + o.quantity() + " in inventory"
+                                    : shortStatus(o.status())).flex(), orderClock(o).width(90)).gap(3),
                     o.canAccept() ? BoardUi.meter(o.inInventory(), o.quantity()) : Ui.divider()
             ).gap(3)).padding(4).selected(row.selected()).elevated(false)
                     .onClick(() -> chooseOrder(o));
@@ -679,7 +679,8 @@ public final class BountyBoardClient {
             List<UIComponent> content = new ArrayList<>();
             content.add(Ui.heading(order.title()).nowrap().ellipsis(true).tooltip(order.title()));
             content.add(centeredRow(scope(order), line(compactScope(order.scope())).flex(),
-                    Ui.badge(Component.literal((order.special() ? "★ " : "") + compactRarity(order.rarity())),
+                    order.special() ? mark(Mark.STAR).tooltip("Special") : Ui.spacer().width(0),
+                    Ui.badge(Component.literal(compactRarity(order.rarity())),
                             rarityColor(order.rarity()))).gap(4));
             content.add(Ui.divider());
             content.add(centeredRow(OrderItemIcons.icon(order.item()),
@@ -688,7 +689,7 @@ public final class BountyBoardClient {
             if (order.canAccept()) {
                 content.add(BoardUi.meter(order.inInventory(), order.quantity()));
                 content.add(centeredRow(mark(isReady(order) ? Mark.CHECK : Mark.SEARCH),
-                        line(order.inInventory() + " in bag").flex(),
+                        line(order.inInventory() + " in inventory").flex(),
                         line(isReady(order) ? "Ready" : (order.quantity() - order.inInventory()) + " missing").flex()).gap(4));
                 if (isReady(order)) content.add(Ui.text("Deliver spends " + order.quantity()
                         + " plain items now. Accept saves the order for later."));
@@ -1007,8 +1008,8 @@ public final class BountyBoardClient {
                 pieces.add(BoardUi.meter(objective.progress(), objective.targetAmount()));
                 if (objective.inBag() != null && objective.deliverable()) {
                     String unit = objective.type().endsWith(":deliver_fluid") ? " mB" : "";
-                    pieces.add(centeredRow(Ui.icon(new ItemStack(Items.BUNDLE)).size(16),
-                            Ui.text(objective.inBag() + unit + " in bag · " + objective.progress() + unit
+                    pieces.add(centeredRow(Ui.icon(new ItemStack(Items.CHEST)).size(16),
+                            Ui.text(objective.inBag() + unit + " in inventory · " + objective.progress() + unit
                                     + " delivered").flex()).gap(3));
                 }
                 if (objective.deliverable())

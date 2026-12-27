@@ -46,7 +46,29 @@ final class BoardUi {
         CHECK(0,1,3,6,140,216,112,32), LOCK(60,66,66,255,231,231,255,0),
         PERSON(24,60,60,24,0,126,255,255), TEAM(102,102,0,102,255,255,0,0),
         CLOCK(60,66,145,145,141,129,66,60), PIN(62,28,28,62,8,8,8,0),
-        STAR(8,8,62,127,62,54,34,0), PLUS(0,24,24,126,126,24,24,0),
+        STAR(0b00000100000,
+             0b00000100000,
+             0b00001110000,
+             0b00001110000,
+             0b11111111111,
+             0b01111111110,
+             0b00111111100,
+             0b00111111100,
+             0b00111011100,
+             0b00110001100,
+             0b00100000100),
+        GLOBE(0b00011111000,
+              0b00100100100,
+              0b01001010010,
+              0b10010001001,
+              0b10010001001,
+              0b11111111111,
+              0b10010001001,
+              0b10010001001,
+              0b01001010010,
+              0b00100100100,
+              0b00011111000),
+        PLUS(0,24,24,126,126,24,24,0),
         CLOSE(0,66,36,24,24,36,66,0), BACK(0,16,32,127,127,32,16,0),
         REFRESH(60,66,129,128,135,67,61,1), ALERT(24,24,24,24,24,0,24,0);
         final int[] rows;
@@ -54,14 +76,24 @@ final class BoardUi {
     }
 
     static UIComponent mark(Mark shape) {
+        int size = shape.rows.length;
         class PixelIcon {
-            final IconWidget icon = IconWidget.custom(8, g -> {
+            final IconWidget icon = IconWidget.custom(size, g -> {
                 int ink = color();
-                for (int y = 0; y < 8; y++)
-                    for (int x = 0; x < 8; x++)
-                        if ((shape.rows[y] & (128 >> x)) != 0) g.fill(x, y, x + 1, y + 1, ink);
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                        if ((shape.rows[y] & (1 << (size - 1 - x))) != 0) g.fill(x, y, x + 1, y + 1, ink);
             });
-            int color() { return icon.theme().colors().onSurface(); }
+            int color() {
+                int ink = icon.theme().colors().onSurface();
+                // Follow the theme's foreground brightness, including live theme changes.
+                boolean brightInk = ((ink >>> 8) & 255) >= 128;
+                return switch (shape) {
+                    case STAR -> brightInk ? 0xFFFFCE48 : 0xFF935800;
+                    case GLOBE -> brightInk ? 0xFF81CEFF : 0xFF145DA0;
+                    default -> ink;
+                };
+            }
         }
         return new PixelIcon().icon;
     }

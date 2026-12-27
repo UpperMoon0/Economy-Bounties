@@ -3,7 +3,7 @@
 Use a placed board to open the menu. The hint follows the bound Use key. The command interface remains available through /bounties help.
 
 * Orders show the requested stack, scope, reward, stock and remaining time. The meter compares inventory with demand. Deliver Now consumes eligible items. Accept Later starts a job.
-* My Jobs and Player Jobs show the next unfinished task. Delivery progress counts credited items only. In-bag stock comes from the most recent server snapshot. Refresh after inventory changes.
+* My Jobs and Player Jobs show the next unfinished task. Delivery progress counts credited items only. Inventory counts come from the most recent server snapshot. Refresh after inventory changes.
 * Pin on an active job sends progress changes above the hotbar. One job per player is tracked until unpinned, finished or disconnected. The server verifies ownership and reads progress once a second while pinned.
 * Post Job supports a cover, six task types, target choices, held items and custom IDs. Fluid input uses buckets. Each bucket represents 1000 mB. Public posts omit allowlists while retaining denials and level limits. Review shows the amount before reservation.
 
