@@ -86,14 +86,7 @@ public record OrderBoardDefinition(
                 throw new IllegalArgumentException("Invalid reward tier " + id);
         }
 
-        public void validateItems(java.util.function.Predicate<String> registered) {
-        for (Input input : inputs) {
-            if (!registered.test(input.target()))
-                throw new IllegalArgumentException("Unknown or empty order item " + input.target() + " on " + id);
-        }
-    }
-
-    public boolean active(Instant now) {
+        public boolean active(Instant now) {
             int hour = now.atOffset(ZoneOffset.UTC).getHour();
             return startHourUtc == endHourUtc || (startHourUtc < endHourUtc
                     ? hour >= startHourUtc && hour < endHourUtc
