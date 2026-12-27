@@ -160,7 +160,7 @@ public final class BountyBoardClient {
         private final Signal<String> balance = Signals.of("—");
         private final String initialDraft;
         private record PendingPost(java.util.UUID id, BoardRequest.CreateDraft draft) { }
-        private static final java.util.Map<Object, PendingPost> unresolved = new java.util.WeakHashMap<>();
+        private static final java.util.Map<net.minecraft.client.multiplayer.ClientPacketListener, PendingPost> unresolved = new java.util.WeakHashMap<>();
         private final Signal<Boolean> detail = Signals.of(false);
         private final Signal<java.util.Optional<BoardQuery>> remote = Signals.of(java.util.Optional.empty());
         private BoardQuery lastQuery;
@@ -173,7 +173,7 @@ public final class BountyBoardClient {
             initialDraft = editorKey();
             session = snapshot.session();
             apply(snapshot);
-            PendingPost saved = unresolved.get(Minecraft.getInstance().player);
+            PendingPost saved = unresolved.get(Minecraft.getInstance().getConnection());
             if (saved != null) {
                 submission = saved.id();
                 lastDraft = saved.draft();
@@ -232,7 +232,7 @@ public final class BountyBoardClient {
                 return;
             }
             if (action == BoardRequest.Action.CREATE_POSTED)
-                unresolved.put(Minecraft.getInstance().player, new PendingPost(submission, lastDraft));
+                unresolved.put(Minecraft.getInstance().getConnection(), new PendingPost(submission, lastDraft));
             pendingAt = refreshTicks;
             pendingTab = tab.get();
             notice.set(action == BoardRequest.Action.REFRESH ? tr("updating") : tr("waiting_for_server"));
@@ -310,10 +310,10 @@ public final class BountyBoardClient {
                 if (submission != null && submission.toString().equals(snapshot.submission())) {
                     posting.set(false);
                     if (snapshot.accepted()) {
-                        unresolved.remove(Minecraft.getInstance().player);
+                        unresolved.remove(Minecraft.getInstance().getConnection());
                         postedSuccessfully();
                     } else if (snapshot.rejected()) {
-                        unresolved.remove(Minecraft.getInstance().player);
+                        unresolved.remove(Minecraft.getInstance().getConnection());
                         submission = null;
                         lastDraft = null;
                         submittedFields = null;
@@ -1894,7 +1894,7 @@ public final class BountyBoardClient {
 
         private void startOver() {
             if (posting.get() || submission == null || !"recover".equals(composerStep.get())) return;
-            unresolved.remove(Minecraft.getInstance().player);
+            unresolved.remove(Minecraft.getInstance().getConnection());
             submission = null;
             lastDraft = null;
             submittedFields = null;

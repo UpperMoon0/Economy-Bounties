@@ -24,22 +24,22 @@ public final class OrderBoardJsonCodec {
             JsonObject quantity = required(input, "quantity").getAsJsonObject();
             inputs.add(new OrderBoardDefinition.Input(
                     string(input, "item"), new LongRange(number(quantity,"min",1), number(quantity,"max",1)),
-                    (int)number(input,"weight",1), decimal(input,"reference_price","1"),
-                    (int)number(input,"min_level",0)));
+                    integer(input,"weight",1), decimal(input,"reference_price","1"),
+                    integer(input,"min_level",0)));
         }
         List<OrderBoardDefinition.Prize> prizes = new ArrayList<>();
         for (JsonElement element : required(j, "rewards").getAsJsonArray()) {
             JsonObject r = element.getAsJsonObject();
             prizes.add(new OrderBoardDefinition.Prize(
-                    string(r,"id"), string(r,"title"), string(r,"rarity"), (int)number(r,"weight",1),
+                    string(r,"id"), string(r,"title"), string(r,"rarity"), integer(r,"weight",1),
                     decimal(r,"multiplier","1"), decimal(r,"bonus","0"),
                     OrderBoardDefinition.Timer.valueOf(string(r,"timer").toUpperCase(java.util.Locale.ROOT)),
                     Duration.ofSeconds(number(r,"duration_seconds",3600)),
-                    (int)number(r,"start_hour_utc",0), (int)number(r,"end_hour_utc",0)));
+                    integer(r,"start_hour_utc",0), integer(r,"end_hour_utc",0)));
         }
         return new OrderBoardDefinition(NamespacedId.parse(string(j,"id")),
                 OrderBoardDefinition.Scope.valueOf(string(j,"scope").toUpperCase(java.util.Locale.ROOT)),
-                (int)number(j,"slots",6),
+                integer(j,"slots",6),
                 Duration.ofSeconds(number(j,"restock_seconds",300)),
                 Duration.ofSeconds(number(j,"rotation_seconds",86400)),
                 !j.has("allow_discard") || j.get("allow_discard").getAsBoolean(),
@@ -55,7 +55,19 @@ public final class OrderBoardJsonCodec {
     }
     private static String string(JsonObject j,String key) { return required(j,key).getAsString(); }
     private static long number(JsonObject j,String key,long fallback) {
-        return j.has(key) ? j.get(key).getAsLong() : fallback;
+        if (!j.has(key)) return fallback;
+        try {
+            return required(j, key).getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException invalid) {
+            throw new IllegalArgumentException("Expected a whole number in range for " + key, invalid);
+        }
+    }
+    private static int integer(JsonObject j, String key, int fallback) {
+        try {
+            return Math.toIntExact(number(j, key, fallback));
+        } catch (ArithmeticException invalid) {
+            throw new IllegalArgumentException("Integer out of range for " + key, invalid);
+        }
     }
     private static BigDecimal decimal(JsonObject j,String key,String fallback) {
         return new BigDecimal(j.has(key) ? j.get(key).getAsString() : fallback);

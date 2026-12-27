@@ -81,6 +81,20 @@ class OrderBoardServiceTest {
     }
 
     @Test
+    void invalidDatapackNumbersCannotTruncateOrWrap() throws Exception {
+        try (var file = getClass().getResourceAsStream("/data/economy_bounties/order_boards/town_dispatch.json")) {
+            assertNotNull(file);
+            var board = com.google.gson.JsonParser.parseReader(new InputStreamReader(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            var codec = new OrderBoardJsonCodec();
+            board.addProperty("slots", 1.5);
+            assertThrows(IllegalArgumentException.class, () -> codec.decode(new java.io.StringReader(board.toString())));
+            board.addProperty("slots", 4);
+            board.getAsJsonArray("inputs").get(0).getAsJsonObject().addProperty("min_level", 4294967296L);
+            assertThrows(IllegalArgumentException.class, () -> codec.decode(new java.io.StringReader(board.toString())));
+        }
+    }
+
+    @Test
     void rejectsUnaddressableBoardsAndUnregisteredItems() {
         var board = config(OrderBoardDefinition.Scope.PERSONAL, OrderBoardDefinition.Timer.NONE, 1);
         board.validateItems("minecraft:wheat"::equals);

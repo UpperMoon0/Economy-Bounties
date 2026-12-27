@@ -34,7 +34,7 @@ public final class BountyBoardCommands {
         registered = true;
         CommandRegistrationEvent.EVENT.register((dispatcher, registryAccess, environment) -> {
             // New dispatcher on reload. No retained references to disconnected players.
-            Map<ServerPlayer, BountyCli> sessions = new WeakHashMap<>();
+            Map<Object, BountyCli> sessions = new WeakHashMap<>();
             var root = Commands.literal("bounties").executes(c -> execute(c, sessions, "help", ""));
             for (String command : BountyCli.SECTIONS) root.then(command(sessions, command));
             for (String command : BountyCli.ACTIONS) root.then(command(sessions, command));
@@ -46,11 +46,11 @@ public final class BountyBoardCommands {
         });
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> command(Map<ServerPlayer, BountyCli> sessions, String name) {
+    private static LiteralArgumentBuilder<CommandSourceStack> command(Map<Object, BountyCli> sessions, String name) {
         return branch(sessions, name, name, "");
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> branch(Map<ServerPlayer, BountyCli> sessions,
+    private static LiteralArgumentBuilder<CommandSourceStack> branch(Map<Object, BountyCli> sessions,
                                                                      String name, String verb, String prefix) {
         String start = prefix.isEmpty() ? "" : prefix + " ";
         return Commands.literal(name)
@@ -60,14 +60,19 @@ public final class BountyBoardCommands {
                         .executes(c -> execute(c, sessions, verb, start + StringArgumentType.getString(c, "arguments"))));
     }
 
-    private static int execute(CommandContext<CommandSourceStack> context, Map<ServerPlayer, BountyCli> sessions,
+    private static Object sessionKey(ServerPlayer player) {
+        // The listener survives respawn. Offline command sources (e.g. GameTests) have no connection.
+        return player.connection == null ? player : player.connection;
+    }
+
+    private static int execute(CommandContext<CommandSourceStack> context, Map<Object, BountyCli> sessions,
                                String verb, String args) throws CommandSyntaxException {
         var player = context.getSource().getPlayerOrException();
         if (!EconomyBountiesRuntime.ready()) {
             context.getSource().sendFailure(Component.literal("Economy Bounties is still starting"));
             return 0;
         }
-        var session = sessions.computeIfAbsent(player, ignored -> new BountyCli());
+        var session = sessions.computeIfAbsent(sessionKey(player), ignored -> new BountyCli());
         try {
             var lines = session.run(verb, args, () -> BountyBoardServer.snapshot(player, ""), request -> {
                 var result = BountyBoardServer.perform(player, request);
@@ -101,7 +106,7 @@ public final class BountyBoardCommands {
     }
 
     private static CompletableFuture<Suggestions> suggest(CommandContext<CommandSourceStack> context,
-            SuggestionsBuilder builder, Map<ServerPlayer, BountyCli> sessions, String verb, String prefix)
+            SuggestionsBuilder builder, Map<Object, BountyCli> sessions, String verb, String prefix)
             throws CommandSyntaxException {
         var player = context.getSource().getPlayerOrException();
         if (!EconomyBountiesRuntime.ready()) return builder.buildFuture();
@@ -113,7 +118,7 @@ public final class BountyBoardCommands {
         try {
             Stream<String> options = verb.equals("post") ? resources(before) : null;
             if (options == null) {
-                var session = sessions.computeIfAbsent(player, ignored -> new BountyCli());
+                var session = sessions.computeIfAbsent(sessionKey(player), ignored -> new BountyCli());
                 options = session.suggest(verb, before, () -> BountyBoardServer.snapshot(player, "")).stream();
             }
             options.filter(value -> {

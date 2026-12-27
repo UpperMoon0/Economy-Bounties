@@ -49,7 +49,7 @@ After accepting an order, find the resulting **job ID** under `/bounties jobs`. 
 
 ## Post a job
 
-The draft belongs to your current player session. It starts public. Finish it before leaving the server or reloading commands. The title and description take the rest of the line, without quotes.
+The draft belongs to your current player session. It survives respawning and starts public. Finish it before leaving the server or reloading commands. The title and description take the rest of the line, without quotes.
 
 ```text
 /bounties post new 25.50 1440 Market supplies
