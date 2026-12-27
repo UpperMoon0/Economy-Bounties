@@ -78,4 +78,4 @@ Jenkins fetches OpenUI MC 0.0.20 from [public Maven](https://nstut.cloud/maven) 
 
 Each delivery checkpoints the consumed inventory and a marker in the same player save before recording progress. A matching progress delta confirms delivery on login. If no progress was saved, the server restores the original stacks only when the recorded slot contents still match. Conflicts block further delivery pending reconciliation.
 
-The JSON stores keep the latest 64 terminal records in each active snapshot. Older settled jobs move to per-ID archives. Retain those archives with the world for idempotent retries. Pending payments and unclaimed work stay in the active snapshot.
+Each active JSON snapshot keeps up to 64 settled jobs in insertion order. The earliest inserted settled jobs move to per-ID archives, so an older job can move directly to its archive when it settles. Retain those archives with the world for idempotent retries. Pending payments and unclaimed work stay in the active snapshot.

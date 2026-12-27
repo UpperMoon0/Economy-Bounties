@@ -259,7 +259,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     public synchronized List<PostedBountyView> listVisible(UUID playerId, Instant now) {
         ensureLoaded();
         Objects.requireNonNull(playerId, "playerId");
-        maintain(now);
+        maintainForListing(now);
         return bounties.values().stream()
                 .filter(view -> view.creatorId().equals(playerId) || playerId.equals(view.claimantId())
                         || view.status() == PostedBountyStatus.OPEN && view.audience().isEligible(playerId, audienceProvider))
@@ -271,7 +271,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     public synchronized List<PostedBountyView> listCreatedBy(UUID creatorId, Instant now) {
         ensureLoaded();
         Objects.requireNonNull(creatorId, "creatorId");
-        maintain(now);
+        maintainForListing(now);
         return bounties.values().stream().filter(view -> view.creatorId().equals(creatorId))
                 .sorted(Comparator.comparing(PostedBountyView::createdAt).reversed()).toList();
     }
@@ -319,6 +319,17 @@ public final class DefaultPostedBountyService implements PostedBountyService {
                 save();
                 finishRefund(expiring, PostedBountyStatus.EXPIRED);
             }
+        }
+    }
+
+    private void maintainForListing(Instant now) {
+        // The background retry interval must never extend a visible deadline.
+        if (now.isBefore(nextMaintenance) && bounties.values().stream().anyMatch(view ->
+                (view.status() == PostedBountyStatus.OPEN || view.status() == PostedBountyStatus.ACTIVE)
+                        && !now.isBefore(view.expiresAt()))) {
+            recover(now);
+        } else {
+            maintain(now);
         }
     }
 

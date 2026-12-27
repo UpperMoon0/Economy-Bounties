@@ -19,6 +19,20 @@ class DefaultPostedBountyServiceTest {
     private static final NamespacedId KILL = NamespacedId.parse("economy_bounties:kill");
 
     @Test
+    void listingsExpireJobsAtTheDeadlineBetweenMaintenanceTicks() {
+        var creator = UUID.randomUUID();
+        var player = UUID.randomUUID();
+        var service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(),
+                new InMemoryPostedBountyStore(), new FakeEscrow());
+        var draft = request(BountyAudience.publicAudience(), Duration.ofMinutes(5));
+        var job = service.create(creator, draft, Instant.EPOCH).bounty();
+        var deadline = job.expiresAt();
+        assertEquals(1, service.listVisible(player, deadline.minusSeconds(1)).size());
+        assertTrue(service.listVisible(player, deadline).isEmpty());
+        assertEquals(PostedBountyStatus.EXPIRED, service.listCreatedBy(creator, deadline).get(0).status());
+    }
+
+    @Test
     void failedSaveAndReloadCannotOverwriteFundedContracts() {
         class Store implements PostedBountyStore {
             boolean offline;
