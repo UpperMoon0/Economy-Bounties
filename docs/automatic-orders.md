@@ -7,11 +7,11 @@ Automatic orders come from rotating server offers. The server chooses a requeste
 1. Right-click a placed Bounty Board to open **Orders**. For a text interface, use the [chat commands](commands.md).
 2. Search by item or order title. Filter by scope, type or status, or sort by readiness, reward, time or item. Search and filters cover every page. Changing a filter leaves the offers in place.
 3. Select an order to compare inventory and required quantity, check the coin reward and read the timer. On compact screens, choose **Back** to return to the results.
-4. Choose **Accept** to track an order in **My Jobs**, alongside player jobs you’ve taken. Choose **Fulfill** when you have enough items to accept, deliver and claim in one action. If payment fails after delivery, retry the claim in **My Jobs**.
+4. Choose **Accept** (or **Accept later** for a ready order) to track an order in **My Jobs**, alongside player jobs you’ve taken. Choose **Deliver now** when you have enough items to accept, deliver and claim in one action. If payment fails after delivery, retry the claim in **My Jobs**.
 
 **Personal** orders are yours alone. If the board allows discards, choose **Discard** twice within five seconds to replace an unwanted offer after the cooldown. **Global** orders are shared and only the first eligible player can accept one. A taken slot restocks after the job is claimed, cancelled or expires and the cooldown has elapsed.
 
-While browsing, the screen refreshes when a visible timer ends and normally every 400 ticks (about 20 seconds). The board pauses automatic refresh while you confirm an action or edit a post. For each acceptance or delivery of an offer, the server checks the board ID, slot index and offer UUID against the current slot. It uses its own clock and inventory counts, so an outdated entry can no longer be accepted.
+While browsing, the screen refreshes when a visible timer ends and normally every 400 ticks (about 20 seconds). The editor refreshes the wallet every 400 ticks while idle. Confirmation, payment recovery, open pickers and validation messages pause these editor refreshes. For each acceptance or delivery of an offer, the server checks the board ID, slot index and offer UUID against the current slot. It uses its own clock and inventory counts, so an outdated entry can no longer be accepted.
 
 ## Datapack configuration
 

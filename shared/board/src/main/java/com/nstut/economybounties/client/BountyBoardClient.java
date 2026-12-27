@@ -996,7 +996,7 @@ public final class BountyBoardClient {
         private UIComponent bountyDetailPanel(BoardSnapshot.BountyEntry bounty, int height) {
             List<UIComponent> content = new ArrayList<>();
             content.add(centeredRow(
-                    "minecraft:paper".equals(bounty.icon()) ? taskArt(bounty) : OrderItemIcons.icon(bounty.icon()),
+                    "generated".equals(bounty.source()) ? taskArt(bounty) : OrderItemIcons.icon(bounty.icon()),
                     heading(bounty.title()).tooltip(bounty.title()).flex(),
                     Ui.badge(Component.literal(bounty.status()),
                             bounty.canClaim() ? Badge.Variant.SUCCESS : Badge.Variant.NEUTRAL)
@@ -1709,6 +1709,7 @@ public final class BountyBoardClient {
             rows.add(centeredRow(mark(pending ? Mark.CLOCK : Mark.LOCK),
                     heading(pending ? "Payment unconfirmed" : tr("confirm_payment")).flex()).gap(4));
             rows.add(centeredRow(OrderItemIcons.icon(job.icon()), line(job.title()).flex()).gap(4));
+            if (!job.description().isBlank()) rows.add(Ui.text(job.description()));
             rows.add(Ui.text(pending
                     ? tr("retry_checks_the_original_job_using_the_same")
                     : tr("confirm_to_reserve_this_reward_from_your_economy")));

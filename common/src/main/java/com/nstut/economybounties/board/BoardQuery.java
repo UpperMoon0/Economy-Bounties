@@ -55,7 +55,7 @@ public record BoardQuery(String tab, String search, String scope, String type, S
         };
         return items.stream().filter(b -> query.isEmpty()
                 || (b.title() + " " + b.subtitle() + " " + b.description()
-                    + " " + b.objectives().stream().map(BoardSnapshot.ObjectiveEntry::target)
+                    + " " + b.objectives().stream().map(o -> o.target() + " " + o.target().replace('_', ' '))
                             .reduce("", (a, c) -> a + " " + c))
                         .toLowerCase(Locale.ROOT).contains(query))
                 .filter(b -> switch (status) {

@@ -11,6 +11,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BoardPresentationTest {
     @Test
+    void jobsMatchSpacedNamesAndRawIdentifiers() {
+        var task = new ObjectiveEntry(0, "deliver_item", "minecraft:oak_log", 3, 0, true);
+        var job = new BountyEntry("id", "posted", "Supplies", "", "", "5", "ACTIVE",
+                100, List.of(task), false, false, false);
+        for (String term : List.of("Oak Log", "minecraft:oak_log")) {
+            var query = new BoardQuery("Generated", term, "All", "All", "All", "Expiry");
+            assertEquals(List.of(job), query.jobs(List.of(job)));
+        }
+    }
+
+    @Test
     void inventoryIsSeparateFromCreditedProgress() {
         var done = new ObjectiveEntry(0, "mine_block", "stone", 3, 3, false);
         var next = new ObjectiveEntry(1, "deliver_item", "apple", 10, 2, true, 12L);

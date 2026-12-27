@@ -12,6 +12,11 @@ public interface PostedBountyService {
     default CreateResult createOnce(UUID creatorId, UUID submission, CreateRequest request, Instant now) {
         throw new UnsupportedOperationException("Idempotent creation unavailable");
     }
+    /** Resolve recorded submissions before consulting mutable player names, limits and registry data. */
+    default CreateResult createValidated(UUID creatorId, UUID submission,
+                                         java.util.function.Supplier<CreateRequest> prepare, Instant now) {
+        throw new UnsupportedOperationException("Deferred idempotent creation unavailable");
+    }
     ActionResult accept(UUID playerId, UUID bountyId, Instant now);
     ActionResult cancel(UUID creatorId, UUID bountyId, Instant now);
     List<PostedBountyView> recordProgress(ProgressEvent event, Instant now);

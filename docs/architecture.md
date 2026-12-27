@@ -14,9 +14,11 @@ The common engine is pure Java and has no Minecraft or Economy implementation de
 
 Interacting with a placed Bounty Board opens the OpenUI screen. The server sends a `BoardSnapshot` and the client sends `BoardRequest` actions such as refresh, accept, cancel, claim, create and deliver. [Chat commands](commands.md) return text and call the same server-side action handler without opening a screen.
 
-The server combines generated work and accepted player contracts for **My Jobs**. For large snapshots it applies `BoardQuery` to the selected tab before dividing results into pages. A complete snapshot uses the same search, filter and sort rules on the client. Each order carries the board’s `special` flag independently of its scope and reward rarity.
+The server combines generated work and accepted player contracts for **My Jobs**. For large snapshots it applies `BoardQuery` to the selected tab before dividing results into pages. A complete snapshot uses the same search, filter and sort rules on the client. The snapshot includes the requesting player’s personal Economy balance and eligible inventory counts. Pinning is session-only. A server tick checks pinned work once per second and sends an action-bar message when the next task or its progress changes. Each order carries the board’s `special` flag independently of its scope and reward rarity.
 
 The server identifies the player from the packet context or command source. It derives progress and payment results from trusted state. `BoardActionPolicy` rejects legacy `ROLL` requests before generation.
+
+For a repeated posting ID, the server returns the recorded result for that creator before rechecking mutable limits and online names. A new draft rejected before payment returns to editing. A payment with an uncertain result keeps its submission ID for recovery.
 
 Before mutation, `BountyBoardServer` re-resolves the referenced contract and validates state, ownership/claimant, audience and request bounds. Posted-bounty forms also have objective/audience/outstanding-contract/lifetime limits. Board JSON payloads are size-bounded before parsing.
 

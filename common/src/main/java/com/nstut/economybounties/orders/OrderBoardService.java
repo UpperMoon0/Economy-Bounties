@@ -298,7 +298,7 @@ public final class OrderBoardService {
                 new RewardDefinition(DecimalRange.fixed(slot.reward),
                         Map.of("funding","mint","order_board", board.id().toString(),"order_rarity",slot.rarity,"order_title",slot.title)),
                 Duration.ofSeconds(Math.max(1,expires - now.getEpochSecond())), Duration.ZERO,
-                java.util.Set.of("automatic_order",slot.rarity.toLowerCase(java.util.Locale.ROOT)));
+                java.util.Set.copyOf(List.of("automatic_order", slot.rarity.toLowerCase(java.util.Locale.ROOT))));
         try {
             generated.grant(slot.claimant, instance, bounty, now, Instant.ofEpochSecond(expires));
         } catch (RuntimeException error) {

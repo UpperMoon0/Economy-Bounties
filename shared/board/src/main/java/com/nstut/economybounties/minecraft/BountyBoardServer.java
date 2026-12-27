@@ -71,7 +71,8 @@ public final class BountyBoardServer {
                 case CANCEL_POSTED -> posted(player, request.bountyId(), PostedAction.CANCEL);
                 case CLAIM_POSTED -> posted(player, request.bountyId(), PostedAction.CLAIM);
                 case CREATE_POSTED -> {
-                    var result = createPosted(player, uuid(request.bountyId()), request.create());
+                    var result = EconomyBountiesRuntime.posted().createValidated(player.getUUID(),
+                            uuid(request.bountyId()), () -> preparePost(player, request.create()), Instant.now());
                     accepted = result.status() == PostedBountyService.CreateResult.Status.CREATED;
                     rejected = result.status() == PostedBountyService.CreateResult.Status.REJECTED;
                     if (rejected && result.message().isBlank()) yield "Payment rejected";
@@ -259,7 +260,7 @@ public final class BountyBoardServer {
         };
     }
 
-    private static PostedBountyService.CreateResult createPosted(ServerPlayer player, UUID submission, BoardRequest.CreateDraft draft) {
+    private static PostedBountyService.CreateRequest preparePost(ServerPlayer player, BoardRequest.CreateDraft draft) {
         BoardRequest.validate(draft);
         if (draft == null) throw new IllegalArgumentException("Missing bounty form");
         if (draft.objectives().isEmpty() || draft.objectives().size() > MAX_CREATE_OBJECTIVES) {
@@ -293,10 +294,9 @@ public final class BountyBoardServer {
         }
 
         BountyAudience audience = audience(draft.audience());
-        PostedBountyService.CreateRequest request = new PostedBountyService.CreateRequest(
+        return new PostedBountyService.CreateRequest(
                 draft.title(), draft.description(), draft.icon(), objectives, reward, audience,
                 Duration.ofMinutes(draft.lifetimeMinutes()));
-        return EconomyBountiesRuntime.posted().createOnce(player.getUUID(), submission, request, Instant.now());
     }
 
     private static BountyAudience audience(BoardRequest.AudienceDraft draft) {

@@ -19,6 +19,28 @@ class DefaultPostedBountyServiceTest {
     private static final NamespacedId KILL = NamespacedId.parse("economy_bounties:kill");
 
     @Test
+    void retriesCheckTheExistingSubmissionBeforeMutableValidation() {
+        var creator = UUID.randomUUID();
+        var submission = UUID.randomUUID();
+        var now = Instant.parse("2026-09-02T00:00:00Z");
+        var escrow = new FakeEscrow();
+        var service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(),
+                new InMemoryPostedBountyStore(), escrow);
+        var draft = request(BountyAudience.publicAudience(), Duration.ofHours(1));
+        var created = service.createValidated(creator, submission, () -> draft, now);
+        var retry = service.createValidated(creator, submission, () -> {
+            throw new IllegalArgumentException("Posting limit reached or player offline");
+        }, now);
+        assertEquals(created.bounty().bountyId(), retry.bounty().bountyId());
+        assertEquals(PostedBountyService.CreateResult.Status.CREATED, retry.status());
+        var invalid = service.createValidated(creator, UUID.randomUUID(), () -> {
+            throw new IllegalArgumentException("Unknown target");
+        }, now);
+        assertEquals(PostedBountyService.CreateResult.Status.REJECTED, invalid.status());
+        assertEquals(1, escrow.attempts);
+    }
+
+    @Test
     void audienceAcceptanceProgressAndPayoutAreEnforced() {
         UUID creator = UUID.randomUUID();
         UUID allowed = UUID.randomUUID();

@@ -27,12 +27,17 @@ class OrderBoardServiceTest {
 
     private static OrderBoardDefinition config(OrderBoardDefinition.Scope scope,
                                               OrderBoardDefinition.Timer timer, int slots) {
+        return config(scope, timer, slots, "Common");
+    }
+
+    private static OrderBoardDefinition config(OrderBoardDefinition.Scope scope,
+                                              OrderBoardDefinition.Timer timer, int slots, String rarity) {
         return new OrderBoardDefinition(NamespacedId.parse("economy_bounties:test_orders"),
                 scope, slots, Duration.ofSeconds(5), Duration.ofHours(1),
                 true, 0, 253402300799L, new BigDecimal("5.00"), new BigDecimal("100.00"),
                 List.of(new OrderBoardDefinition.Input("minecraft:wheat", LongRange.fixed(3),
                         1,new BigDecimal("2.00"),0)),
-                List.of(new OrderBoardDefinition.Prize("standard","Farmer dispatch","Common",1,
+                List.of(new OrderBoardDefinition.Prize("standard","Farmer dispatch",rarity,1,
                         new BigDecimal("2.00"),new BigDecimal("1.00"),
                         timer,Duration.ofSeconds(120),0,0)));
     }
@@ -73,6 +78,15 @@ class OrderBoardServiceTest {
         again.replaceDefinitions(List.of(board));
         assertEquals(first,again.list(A,0,NOW.plusSeconds(30)));
         assertNotEquals(first.get(0).offerId(),s.list(B,0,NOW).get(0).offerId());
+    }
+
+    @Test
+    void rarityCanMatchTheBuiltInOrderTag() {
+        var board = config(OrderBoardDefinition.Scope.PERSONAL, OrderBoardDefinition.Timer.ACCEPT, 1, "Automatic_Order");
+        var orders = new OrderBoardService(temp, 42, service(temp, new AtomicInteger()));
+        orders.replaceDefinitions(List.of(board));
+        var card = orders.list(A, 0, NOW).get(0);
+        assertTrue(orders.accept(A, 0, board.id(), 0, UUID.fromString(card.offerId()), NOW).contains("accepted"));
     }
 
     @Test

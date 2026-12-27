@@ -225,9 +225,10 @@ public final class BountyDeliveryService {
         var key = parseKey(target);
         if (key == null) return false;
         if (type.equals(BuiltinObjectiveTypes.MINE_BLOCK))
-            return BuiltInRegistries.BLOCK.containsKey(key) && !target.equals("minecraft:air");
+            return BuiltInRegistries.BLOCK.getOptional(key).filter(block -> !block.defaultBlockState().isAir()).isPresent();
         if (type.equals(BuiltinObjectiveTypes.KILL_ENTITY))
-            return BuiltInRegistries.ENTITY_TYPE.containsKey(key);
+            return BuiltInRegistries.ENTITY_TYPE.getOptional(key)
+                    .filter(net.minecraft.world.entity.ai.attributes.DefaultAttributes::hasSupplier).isPresent();
         if (type.equals(BuiltinObjectiveTypes.VISIT_LOCATION))
             return EconomyBountiesRuntime.server().levelKeys().contains(ResourceKey.create(Registries.DIMENSION, key));
         return false;

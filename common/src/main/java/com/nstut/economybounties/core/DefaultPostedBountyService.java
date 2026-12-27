@@ -64,11 +64,15 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized CreateResult createOnce(UUID creatorId, UUID submission, CreateRequest request, Instant now) {
+        return createValidated(creatorId, submission, () -> request, now);
+    }
+
+    @Override
+    public synchronized CreateResult createValidated(UUID creatorId, UUID submission,
+            java.util.function.Supplier<CreateRequest> prepare, Instant now) {
         Objects.requireNonNull(creatorId, "creatorId");
         Objects.requireNonNull(submission, "submission");
-        Objects.requireNonNull(request, "request");
         Objects.requireNonNull(now, "now");
-        for (ObjectiveDefinition objective : request.objectives()) objectiveRegistry.validate(objective);
 
         UUID id = UUID.nameUUIDFromBytes((creatorId + ":" + submission)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -82,6 +86,15 @@ public final class DefaultPostedBountyService implements PostedBountyService {
             return new CreateResult(previous.status() == PostedBountyStatus.FUNDING
                     ? CreateResult.Status.FUNDING_PENDING : CreateResult.Status.CREATED, previous,
                     "This request was already recorded");
+        }
+        CreateRequest request;
+        try {
+            request = Objects.requireNonNull(prepare.get(), "request");
+            for (ObjectiveDefinition objective : request.objectives()) objectiveRegistry.validate(objective);
+        } catch (IllegalArgumentException invalid) {
+            // No funding intent has been persisted or debit attempted for this submission.
+            return new CreateResult(CreateResult.Status.REJECTED, null,
+                    Objects.requireNonNullElse(invalid.getMessage(), "Invalid job"));
         }
         List<PostedBountyObjectiveView> objectives = request.objectives().stream()
                 .map(def -> new PostedBountyObjectiveView(def, def.amount().min(), 0)).toList();

@@ -16,10 +16,12 @@ Find the block in the **Economy Bounties** creative tab or craft it with this pa
 
 ## Find and finish a job
 
-- **Orders** lists server-generated offers. Select one to see the item, how many you have, the coin reward and the deadline. Choose **Accept** to work on it later. If you have the full quantity, **Fulfill** accepts the order, consumes the required items and claims the reward in one step.
+The [visual board guide](docs/visual-board.md) covers the searchable pickers, side panel and progress indicators. The coin display shows your personal Economy balance, even if you selected a team wallet in the Market. Hover to see the exact amount.
+
+- **Orders** lists server-generated offers. Select one to see the item, how many you have, the coin reward and the deadline. Choose **Accept** (or **Accept later** for a ready order) to work on it later. If you have the full quantity, **Deliver now** accepts the order, consumes the required items and claims the reward in one step.
 - **My Jobs** combines accepted orders and player contracts you’ve taken. Check each objective, deliver supplies and claim completed rewards here.
 - **Player Jobs** lists player-funded contracts. Filter by **Created** to find your own posts. Review the objectives, deadline and reward before accepting a job.
-- **Post Job** lets you choose an icon, add objectives, set the reward and lifetime, and restrict eligibility. Use **Held** to copy an item from your main hand. Choose **Check** to validate your draft and **Post** to review the payment. **Confirm** reserves the reward from your Economy account.
+- **Post Job** lets you choose an icon, add objectives, set the reward and lifetime, and restrict eligibility. Use **Held** to copy an item from your main hand. Choose **Check** to validate your draft and **Review** to check the terms. **Reserve & post** reserves the reward from your Economy account.
 
 On compact screens, open an entry for details and choose **Back** to return to the browser. To discard an offer or cancel a job, select **Discard** or **Cancel** again within five seconds.
 
