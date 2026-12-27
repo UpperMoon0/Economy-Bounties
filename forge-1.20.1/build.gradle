@@ -14,7 +14,7 @@ loom {
             server()
             environment("gametestserver")
             runDir("run/gametest")
-            vmArg "-Xmx1024m"
+            vmArg "-Xmx${project.findProperty('gameTestHeap') ?: '1024m'}"
             vmArg "-XX:+UseSerialGC"
             vmArg "-XX:ActiveProcessorCount=2"
             property "forge.enabledGameTestNamespaces", bountyModId

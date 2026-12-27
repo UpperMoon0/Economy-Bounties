@@ -198,12 +198,23 @@ public final class DefaultBountyService implements BountyService {
 
     @Override
     public synchronized List<BountyView> recordProgress(ProgressEvent event, Instant now) {
+        return recordProgress(event, now, null);
+    }
+
+    public synchronized java.util.Set<UUID> activeIds(UUID player) {
+        return state(player).instances().values().stream()
+                .filter(instance -> instance.status() == BountyStatus.ACTIVE)
+                .map(BountyInstanceState::instanceId).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    public synchronized List<BountyView> recordProgress(ProgressEvent event, Instant now, java.util.Set<UUID> eligible) {
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(now, "now");
         PlayerBountyState playerState = state(event.playerId());
         boolean dirty = playerState.expireAll(now);
         List<BountyView> changed = new ArrayList<>();
         for (BountyInstanceState instance : playerState.instances().values()) {
+            if (eligible != null && !eligible.contains(instance.instanceId())) continue;
             if (instance.applyProgress(objectiveRegistry, event, now)) {
                 dirty = true;
                 changed.add(instance.view());

@@ -103,6 +103,19 @@ public final class EconomyBountiesRuntime {
         if (ready()) posted.maintain(Instant.now());
     }
 
+    /** Only jobs active when the action occurred can receive its delayed confirmation. */
+    static Runnable deferProgress(ProgressEvent event) {
+        if (!ready()) return () -> {};
+        var orders = generated.activeIds(event.playerId());
+        var contracts = posted.activeIds(event.playerId());
+        return () -> {
+            if (!ready()) return;
+            Instant now = Instant.now();
+            if (!orders.isEmpty()) generated.recordProgress(event, now, orders);
+            if (!contracts.isEmpty()) posted.recordProgress(event, now, contracts);
+        };
+    }
+
     public static void recordProgress(ProgressEvent event) {
         if (!ready()) return;
         Instant now = Instant.now();

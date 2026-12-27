@@ -65,8 +65,12 @@ class DefaultPostedBountyServiceTest {
                 service.accept(creator, id, Instant.parse("2026-09-02T00:01:00Z")).status());
         assertEquals(PostedBountyService.ActionResult.Status.NOT_ALLOWED,
                 service.accept(denied, id, Instant.parse("2026-09-02T00:01:00Z")).status());
+        var atEvent = service.activeIds(allowed);
         assertEquals(PostedBountyService.ActionResult.Status.SUCCESS,
                 service.accept(allowed, id, Instant.parse("2026-09-02T00:01:00Z")).status());
+        assertTrue(service.recordProgress(new ProgressEvent(allowed, KILL, "minecraft:zombie", 3, Map.of()),
+                Instant.parse("2026-09-02T00:01:01Z"), atEvent).isEmpty());
+        assertTrue(service.activeIds(allowed).contains(id));
 
         service.recordProgress(new ProgressEvent(allowed, KILL, "minecraft:zombie", 2, Map.of()),
                 Instant.parse("2026-09-02T00:02:00Z"));

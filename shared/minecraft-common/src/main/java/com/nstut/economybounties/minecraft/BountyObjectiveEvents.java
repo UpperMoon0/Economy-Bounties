@@ -34,12 +34,13 @@ public final class BountyObjectiveEvents {
         EntityEvent.LIVING_DEATH.register((entity, source) -> {
             if (source.getEntity() instanceof ServerPlayer player) {
                 String target = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
+                var confirm = EconomyBountiesRuntime.deferProgress(new ProgressEvent(player.getUUID(),
+                        BuiltinObjectiveTypes.KILL_ENTITY, target, 1, Map.of()));
                 // Zero health alone is observable inside a cancelled death hook.
                 // Give vanilla a full tick to begin death or remove the victim.
                 confirmations.add(() -> confirmations.add(() -> {
                     if (entity.deathTime > 0 || entity.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.KILLED)
-                        EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(),
-                                BuiltinObjectiveTypes.KILL_ENTITY, target, 1, Map.of()));
+                        confirm.run();
                 }));
             }
             return EventResult.pass();
@@ -47,11 +48,12 @@ public final class BountyObjectiveEvents {
         BlockEvent.BREAK.register((level, pos, state, player, xp) -> {
             if (!(player instanceof ServerPlayer)) return EventResult.pass();
             String target = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            var confirm = EconomyBountiesRuntime.deferProgress(new ProgressEvent(player.getUUID(),
+                    BuiltinObjectiveTypes.MINE_BLOCK, target, 1, Map.of()));
             var position = pos.immutable();
             confirmations.add(() -> {
                 if (level.hasChunkAt(position) && level.getBlockState(position).getBlock() != state.getBlock())
-                    EconomyBountiesRuntime.recordProgress(new ProgressEvent(player.getUUID(),
-                            BuiltinObjectiveTypes.MINE_BLOCK, target, 1, Map.of()));
+                    confirm.run();
             });
             return EventResult.pass();
         });

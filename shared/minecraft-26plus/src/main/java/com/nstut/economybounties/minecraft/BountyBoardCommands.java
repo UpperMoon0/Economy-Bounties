@@ -132,9 +132,12 @@ public final class BountyBoardCommands {
                     .map(p -> p.getName().getString());
             case "icon", "add deliver_item", "add craft_item" -> BuiltInRegistries.ITEM.keySet().stream()
                     .map(Object::toString).filter(id -> !id.equals("minecraft:air"));
-            case "add kill_entity" -> BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Object::toString);
-            case "add mine_block" -> BuiltInRegistries.BLOCK.keySet().stream()
-                    .map(Object::toString).filter(id -> !id.equals("minecraft:air"));
+            case "add kill_entity" -> BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Object::toString)
+                    .filter(id -> BountyDeliveryService.validTarget(
+                            com.nstut.economybounties.api.BuiltinObjectiveTypes.KILL_ENTITY, id));
+            case "add mine_block" -> BuiltInRegistries.BLOCK.keySet().stream().map(Object::toString)
+                    .filter(id -> BountyDeliveryService.validTarget(
+                            com.nstut.economybounties.api.BuiltinObjectiveTypes.MINE_BLOCK, id));
             case "add visit_location" -> EconomyBountiesRuntime.server().levelKeys().stream().map(key -> key.identifier().toString());
             case "add deliver_fluid" -> BuiltInRegistries.FLUID.keySet().stream().map(Object::toString)
                     .filter(id -> BountyDeliveryService.validTarget(

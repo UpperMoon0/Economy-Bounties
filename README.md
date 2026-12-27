@@ -140,6 +140,6 @@ For a memory-constrained build, use the same staged repository and run one versi
 ./gradlew --no-daemon --max-workers=2 "-PnstutMaven=$maven" :neoforge-26.1.2:build
 ```
 
-The first command finishes remapping the production JARs before starting the Forge GameTest server. The 26.1.2 build uses patched Minecraft binaries when `nstutMaven` is set. For IDE source generation, omit that property and let Gradle resolve the mod dependencies from public Maven.
+If the Forge GameTest server runs out of memory while loading the test world, add `-PgameTestHeap=2048m` to the first command. The first command finishes remapping the production JARs before starting the Forge GameTest server. The 26.1.2 build uses patched Minecraft binaries when `nstutMaven` is set. For IDE source generation, omit that property and let Gradle resolve the mod dependencies from public Maven.
 
 See [`docs/architecture.md`](docs/architecture.md) for boundary rules and persistence/recovery details.

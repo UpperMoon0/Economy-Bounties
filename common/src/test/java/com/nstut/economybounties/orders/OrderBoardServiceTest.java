@@ -108,6 +108,7 @@ class OrderBoardServiceTest {
         var orders = new OrderBoardService(temp,42,generated);
         orders.replaceDefinitions(List.of(board));
         var card = orders.list(A,0,NOW).get(0);
+        var beforeAcceptance = generated.activeIds(A);
         assertEquals("13.00",card.reward()); // 3 wheat * 2.00 * 2 + 1 bonus
         assertTrue(orders.accept(A,0,board.id(),0,UUID.fromString(card.offerId()),NOW).contains("accepted"));
         assertTrue(orders.accept(A,0,board.id(),0,UUID.fromString(card.offerId()),NOW).contains("already"));
@@ -116,6 +117,9 @@ class OrderBoardServiceTest {
         assertEquals(BountyStatus.ACTIVE,generatedBounty.status());
         assertEquals(NOW.plusSeconds(120),generatedBounty.expiresAt());
         assertEquals("minecraft:wheat",generatedBounty.objectives().get(0).definition().target());
+        assertTrue(generated.activeIds(A).contains(generatedBounty.instanceId()));
+        assertTrue(generated.recordProgress(new ProgressEvent(A, BuiltinObjectiveTypes.DELIVER_ITEM,
+                "minecraft:wheat", 3, Map.of()), NOW.plusSeconds(1), beforeAcceptance).isEmpty());
         generated.recordProgress(new ProgressEvent(A,BuiltinObjectiveTypes.DELIVER_ITEM,
                 "minecraft:wheat",3,Map.of()),NOW.plusSeconds(10));
         assertEquals(BountyStatus.COMPLETED,generated.get(A,generatedBounty.instanceId(),NOW.plusSeconds(11)).orElseThrow().status());

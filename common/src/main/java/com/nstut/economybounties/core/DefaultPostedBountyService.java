@@ -159,11 +159,20 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized List<PostedBountyView> recordProgress(ProgressEvent event, Instant now) {
+        return recordProgress(event, now, null);
+    }
+
+    public synchronized java.util.Set<UUID> activeIds(UUID player) {
+        return java.util.Set.copyOf(active.getOrDefault(player, java.util.Set.of()));
+    }
+
+    public synchronized List<PostedBountyView> recordProgress(ProgressEvent event, Instant now, java.util.Set<UUID> eligible) {
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(now, "now");
         List<PostedBountyView> changed = new ArrayList<>();
         boolean dirty = false;
         for (UUID id : active.getOrDefault(event.playerId(), java.util.Set.of())) {
+            if (eligible != null && !eligible.contains(id)) continue;
             PostedBountyView view = bounties.get(id);
             if (!now.isBefore(view.expiresAt())) continue;
             if (view.status() != PostedBountyStatus.ACTIVE || !event.playerId().equals(view.claimantId())) continue;
