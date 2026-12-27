@@ -111,7 +111,7 @@ public final class OrderBoardService {
         if (board == null || !board.active(now)) return "This order board is not available";
         State state = state(board, player);
         reconcile(board, state, level, now);
-        if (index < 0 || index >= state.slots.size()) return "Invalid order slot";
+        if (index < 0 || index >= board.slots() || index >= state.slots.size()) return "Invalid order slot";
         Slot slot = state.slots.get(index);
         if (slot.offer == null || !slot.offer.equals(offer)) return "This order has rotated; refresh the board";
         if (slot.claimant != null && !slot.claimant.equals(player)) return "Another player already accepted this order";
@@ -143,10 +143,11 @@ public final class OrderBoardService {
             return "This order cannot be discarded";
         State state = state(board, player);
         reconcile(board, state, level, now);
-        if (index < 0 || index >= state.slots.size()) return "Invalid order slot";
+        if (index < 0 || index >= board.slots() || index >= state.slots.size()) return "Invalid order slot";
         Slot slot = state.slots.get(index);
         if (slot.offer == null || !slot.offer.equals(offer) || slot.claimant != null)
             return "This order is no longer available";
+        if (level < slot.minimumLevel) return "Requires level " + slot.minimumLevel;
         clear(slot, now.getEpochSecond() + board.restock().toSeconds());
         save(board, state);
         return "Order discarded; a replacement will arrive after the restock cooldown";

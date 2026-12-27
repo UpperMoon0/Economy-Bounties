@@ -305,6 +305,21 @@ class OrderBoardServiceTest {
     }
 
     @Test
+    void discardRechecksPersonalLevelAtConfirmation() {
+        var base = config(OrderBoardDefinition.Scope.PERSONAL, OrderBoardDefinition.Timer.NONE, 1);
+        var board = new OrderBoardDefinition(base.id(), base.scope(), 1, base.restock(), base.rotation(),
+                true, base.activeFrom(), base.activeUntil(), base.minReward(), base.maxReward(),
+                List.of(new OrderBoardDefinition.Input("minecraft:apple", LongRange.fixed(2), 1,
+                        BigDecimal.ONE, 5)), base.prizes());
+        var manager = new OrderBoardService(temp, 42, service(temp, new AtomicInteger()));
+        manager.replaceDefinitions(List.of(board));
+        var card = manager.list(A, 5, NOW).get(0);
+        assertTrue(card.canDiscard());
+        assertTrue(manager.discard(A, 4, base.id(), 0, UUID.fromString(card.offerId()), NOW).contains("level"));
+        assertEquals(card.offerId(), manager.list(A, 5, NOW).get(0).offerId());
+    }
+
+    @Test
     void sharedOfferChecksEveryViewerAndInvalidatesChangedInputs() {
         var base = config(OrderBoardDefinition.Scope.SHARED, OrderBoardDefinition.Timer.ACCEPT, 1);
         var restricted = new OrderBoardDefinition(base.id(), base.scope(), 1, base.restock(), base.rotation(),

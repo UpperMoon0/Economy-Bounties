@@ -156,6 +156,10 @@ class BoardCodecTest {
         var board = new BoardSnapshot(List.of(), List.of(job), entries, "", List.of());
         var search = new BoardQuery("Posted", "needle", "All", "All", "Mine", "Expiry");
         var session = java.util.UUID.randomUUID();
+        var funded = BoardCodec.page(board, 0, session, false, java.util.UUID.randomUUID().toString(), true);
+        assertTrue(funded.pages() > 1);
+        assertEquals("Posted", funded.query().tab());
+        assertTrue(funded.accepted());
         var packet = BoardRequest.refresh().forSession(session, 0).withQuery(search);
         assertEquals(packet, BoardCodec.decodeRequest(BoardCodec.encodeRequest(packet)));
         var result = BoardCodec.page(board, 6, session, false, "", false, search);

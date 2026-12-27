@@ -51,6 +51,11 @@ public final class BoardCodec {
         var posted = partition(all.posted());
         var orders = partition(all.orders());
         if (generated.size() + posted.size() + orders.size() == 3) query = null;
+        else if (query == null && submission != null && !submission.isBlank()) {
+            // Funding omits browser filters from its bounded request. A partial reply
+            // still needs a query so the client keeps server-side search and paging.
+            query = new BoardQuery("Posted", "", "All", "All", "All", "Expiry");
+        }
         if (query != null) {
             generated = partition(query.tab().equals("Generated") ? query.jobs(java.util.stream.Stream.concat(
                     all.generated().stream(), all.posted().stream().filter(BoardCodec::myPostedJob)).toList()) : java.util.List.of());
