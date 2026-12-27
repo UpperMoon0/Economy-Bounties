@@ -81,17 +81,18 @@ class OrderBoardServiceTest {
     }
 
     @Test
-    void invalidDatapackNumbersCannotTruncateOrWrap() throws Exception {
-        try (var file = getClass().getResourceAsStream("/data/economy_bounties/order_boards/town_dispatch.json")) {
-            assertNotNull(file);
-            var board = com.google.gson.JsonParser.parseReader(new InputStreamReader(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            var codec = new OrderBoardJsonCodec();
-            board.addProperty("slots", 1.5);
-            assertThrows(IllegalArgumentException.class, () -> codec.decode(new java.io.StringReader(board.toString())));
-            board.addProperty("slots", 4);
-            board.getAsJsonArray("inputs").get(0).getAsJsonObject().addProperty("min_level", 4294967296L);
-            assertThrows(IllegalArgumentException.class, () -> codec.decode(new java.io.StringReader(board.toString())));
-        }
+    void invalidDatapackNumbersCannotTruncateOrWrap() {
+        String board = """
+                {"id":"test:board","scope":"personal","slots":%s,
+                 "inputs":[{"item":"minecraft:apple","quantity":{"min":1,"max":2},"min_level":%s}],
+                 "rewards":[{"id":"basic","title":"Food","rarity":"Common","timer":"none"}]}
+                """;
+        var codec = new OrderBoardJsonCodec();
+        assertEquals(4, codec.decode(new java.io.StringReader(board.formatted("4", "0"))).slots());
+        assertThrows(IllegalArgumentException.class,
+                () -> codec.decode(new java.io.StringReader(board.formatted("1.5", "0"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> codec.decode(new java.io.StringReader(board.formatted("4", "4294967296"))));
     }
 
     @Test
