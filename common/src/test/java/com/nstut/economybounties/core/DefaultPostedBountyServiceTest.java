@@ -19,6 +19,36 @@ class DefaultPostedBountyServiceTest {
     private static final NamespacedId KILL = NamespacedId.parse("economy_bounties:kill");
 
     @Test
+    void failedSaveAndReloadCannotOverwriteFundedContracts() {
+        class Store implements PostedBountyStore {
+            boolean offline;
+            List<PostedBountyView> rows = List.of();
+            public List<PostedBountyView> load() {
+                if (offline) throw new IllegalStateException("read unavailable");
+                return rows;
+            }
+            public void save(java.util.Collection<PostedBountyView> values) {
+                if (offline) throw new IllegalStateException("write unavailable");
+                rows = List.copyOf(values);
+            }
+        }
+        var store = new Store();
+        var escrow = new FakeEscrow();
+        var service = new DefaultPostedBountyService(AudienceProvider.NONE, registry(), store, escrow);
+        var creator = UUID.randomUUID();
+        var now = Instant.EPOCH;
+        var draft = request(BountyAudience.publicAudience(), Duration.ofHours(1));
+        var first = service.create(creator, draft, now).bounty();
+        store.offline = true;
+        assertThrows(IllegalStateException.class, () -> service.create(creator, draft, now));
+        assertThrows(IllegalStateException.class, () -> service.create(creator, draft, now));
+        store.offline = false;
+        var second = service.create(creator, draft, now).bounty();
+        assertEquals(List.of(first, second), store.load());
+        assertEquals(2, escrow.attempts);
+    }
+
+    @Test
     void retriesCheckTheExistingSubmissionBeforeMutableValidation() {
         var creator = UUID.randomUUID();
         var submission = UUID.randomUUID();

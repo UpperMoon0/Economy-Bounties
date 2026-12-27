@@ -32,6 +32,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     private final PostedBountyStore store;
     private final EscrowProvider escrow;
     private final Map<UUID, java.util.Set<UUID>> active = new LinkedHashMap<>();
+    private boolean reloadRequired = true;
     private Instant nextMaintenance = Instant.MIN;
     private final Map<UUID, PostedBountyView> bounties = new LinkedHashMap<>();
 
@@ -41,11 +42,22 @@ public final class DefaultPostedBountyService implements PostedBountyService {
         this.objectiveRegistry = Objects.requireNonNull(objectiveRegistry, "objectiveRegistry");
         this.store = Objects.requireNonNull(store, "store");
         this.escrow = Objects.requireNonNull(escrow, "escrow");
+        ensureLoaded();
+    }
+
+    // A failed save can have committed before reporting failure. Never use a
+    // speculative or partially loaded snapshot to process another transaction.
+    private void ensureLoaded() {
+        if (!reloadRequired) return;
+        var loaded = new LinkedHashMap<UUID, PostedBountyView>();
         for (PostedBountyView view : store.load()) {
-            PostedBountyView previous = bounties.putIfAbsent(view.bountyId(), view);
+            PostedBountyView previous = loaded.putIfAbsent(view.bountyId(), view);
             if (previous != null) throw new IllegalStateException("Duplicate posted bounty id " + view.bountyId());
         }
+        bounties.clear();
+        bounties.putAll(loaded);
         reindex();
+        reloadRequired = false;
     }
 
     private void reindex() {
@@ -70,6 +82,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     @Override
     public synchronized CreateResult createValidated(UUID creatorId, UUID submission,
             java.util.function.Supplier<CreateRequest> prepare, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(creatorId, "creatorId");
         Objects.requireNonNull(submission, "submission");
         Objects.requireNonNull(now, "now");
@@ -127,6 +140,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized ActionResult accept(UUID playerId, UUID bountyId, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(playerId, "playerId");
         PostedBountyView view = maintainOne(bountyId, now);
         if (view == null) return result(ActionResult.Status.NOT_FOUND, null, "Bounty not found");
@@ -144,6 +158,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized ActionResult cancel(UUID creatorId, UUID bountyId, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(creatorId, "creatorId");
         PostedBountyView view = maintainOne(bountyId, now);
         if (view == null) return result(ActionResult.Status.NOT_FOUND, null, "Bounty not found");
@@ -159,14 +174,17 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized List<PostedBountyView> recordProgress(ProgressEvent event, Instant now) {
+        ensureLoaded();
         return recordProgress(event, now, null);
     }
 
     public synchronized java.util.Set<UUID> activeIds(UUID player) {
+        ensureLoaded();
         return java.util.Set.copyOf(active.getOrDefault(player, java.util.Set.of()));
     }
 
     public synchronized List<PostedBountyView> recordProgress(ProgressEvent event, Instant now, java.util.Set<UUID> eligible) {
+        ensureLoaded();
         Objects.requireNonNull(event, "event");
         Objects.requireNonNull(now, "now");
         List<PostedBountyView> changed = new ArrayList<>();
@@ -207,6 +225,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized ActionResult claim(UUID playerId, UUID bountyId, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(playerId, "playerId");
         PostedBountyView view = maintainOne(bountyId, now);
         if (view == null) return result(ActionResult.Status.NOT_FOUND, null, "Bounty not found");
@@ -231,12 +250,14 @@ public final class DefaultPostedBountyService implements PostedBountyService {
     }
 
     @Override public synchronized Optional<PostedBountyView> get(UUID bountyId, Instant now) {
+        ensureLoaded();
         return Optional.ofNullable(maintainOne(bountyId, now))
                 .or(() -> store.archived(bountyId).filter(v -> v.status() != PostedBountyStatus.FUNDING));
     }
 
     @Override
     public synchronized List<PostedBountyView> listVisible(UUID playerId, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(playerId, "playerId");
         maintain(now);
         return bounties.values().stream()
@@ -248,6 +269,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized List<PostedBountyView> listCreatedBy(UUID creatorId, Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(creatorId, "creatorId");
         maintain(now);
         return bounties.values().stream().filter(view -> view.creatorId().equals(creatorId))
@@ -256,6 +278,7 @@ public final class DefaultPostedBountyService implements PostedBountyService {
 
     @Override
     public synchronized void recover(Instant now) {
+        ensureLoaded();
         Objects.requireNonNull(now, "now");
         for (PostedBountyView original : List.copyOf(bounties.values())) {
             PostedBountyView view = bounties.get(original.bountyId());
@@ -369,12 +392,10 @@ public final class DefaultPostedBountyService implements PostedBountyService {
             }
             store.save(List.copyOf(bounties.values()));
         } catch (RuntimeException failure) {
-            bounties.clear();
-            for (PostedBountyView saved : store.load()) bounties.put(saved.bountyId(), saved);
+            reloadRequired = true;
             throw failure;
-        } finally {
-            reindex();
         }
+        reindex();
     }
 
     private static ActionResult result(ActionResult.Status status, PostedBountyView bounty, String message) {
